@@ -120,7 +120,7 @@
     }
 
     function initializeMap() {
-      const map = L.map('map', { zoomControl: true }).setView([50.43, 30.55], 11);
+      const map = L.map('map', { zoomControl: true, zoomSnap: 0, zoomDelta: 0.25, wheelPxPerZoomLevel: 120, zoomAnimation: true }).setView([50.43, 30.55], 11);
       L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
         maxZoom: 19,
         attribution: '© OpenStreetMap contributors',
@@ -152,6 +152,7 @@
       let previousPayload;
       let renderController;
 
+      let filterViewportInitialized=false;
       function fitRoutes() {
         const bounds = layers.getBounds();
         if (bounds.isValid()) map.fitBounds(bounds, { padding: [22, 22], maxZoom: 16 });
@@ -193,7 +194,7 @@
               if(radius>0&&radius<=7)L.circle(toLatLng(point),{radius:radius*1000,color:index===0?'#526D85':'#9B6571',weight:2,fillOpacity:.08,dashArray:'5 5'}).addTo(routeLayers);
               marker(point,'',index===0?'#526D85':'#9B6571',false).addTo(routeLayers);
             });
-            fitRoutes();
+            if(!filterViewportInitialized){fitRoutes();filterViewportInitialized=true;}
             if(route.pointsOnly){drawn++;return;}
           }
           // Overview: each passenger is a separate pickup-to-dropoff route.
@@ -273,7 +274,7 @@
         }
         if (signal.aborted) return;
 
-        fitRoutes();
+        if(!routes.every(r=>r.pointsOnly))fitRoutes();
         const status = ['Дорожні маршрути: ' + drawn + '/' + routes.length];
         if (demos) status.push('Демо: ' + demos);
         if (demoSchemes) status.push('Демо-схеми: ' + demoSchemes);
