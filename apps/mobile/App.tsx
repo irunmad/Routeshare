@@ -499,8 +499,8 @@ export default function App() {
             <Text style={{color:'#E8F7FF',fontSize:23,fontWeight:'800'}}>☰</Text>
           </TouchableOpacity>
           {([['passenger','👤 Пасажир'],['driver','🚗 Водій'],['admin','🛡 Адмін']] as const).map(([key,label])=>(
-            <TouchableOpacity key={key} accessibilityLabel={'Режим '+label} onPress={()=>switchMode(key)} style={{flex:1,alignItems:'center',justifyContent:'center',paddingVertical:7,paddingHorizontal:2,borderRadius:8,backgroundColor:mode===key?'#0D664C':'#23384A',borderWidth:1,borderColor:mode===key?'#60C4B5':'#345066'}}>
-              <Text numberOfLines={1} style={{fontSize:11,fontWeight:'800',color:mode===key?'#FFFFFF':'#D3E1EB'}}>{label}</Text>
+            <TouchableOpacity key={key} accessibilityLabel={'Режим '+label} onPress={()=>switchMode(key)} style={{flex:1,alignItems:'center',justifyContent:'center',paddingVertical:7,paddingHorizontal:2,borderRadius:8,backgroundColor:mode===key?'#D1D5DB':'#23384A',borderWidth:1,borderColor:mode===key?'#E5E7EB':'#345066'}}>
+              <Text numberOfLines={1} style={{fontSize:11,fontWeight:'800',color:mode===key?'#172331':'#D3E1EB'}}>{label}</Text>
             </TouchableOpacity>
           ))}
         </View>
@@ -603,7 +603,6 @@ export default function App() {
           )}
 
           {tab === 'home' && <View style={{display:mode==='driver'?'flex':'none'}}><View style={{paddingHorizontal:10,paddingTop:8,gap:5}}>
-            <Text style={{color:'#B5D3E0',fontSize:12,fontWeight:'800'}}>ТЕСТ · ДОСТУПНІ ЗАЯВКИ</Text>
             {testRequests.filter(r=>(r.status==='accepted'||r.status==='in_trip') && r.acceptedByMe).slice(0,5).map(r=><View key={'accepted-'+r.id} style={{backgroundColor:'#173E40',padding:10,borderRadius:10,gap:5}}>
               <Text style={{color:'#FFFFFF',fontSize:12}}>Прийнята заявка: {r.origin} → {r.destination}</Text>
               <Text style={{color:'#A9D9CF',fontSize:11}}>Водій: {r.driverUserId?.slice(0,8)} · Прийнято {r.acceptedAt ? new Date(r.acceptedAt).toLocaleTimeString('uk-UA') : '—'}</Text>
@@ -615,24 +614,20 @@ export default function App() {
               </View>}
               {r.status==='accepted' && r.acceptedAt && Date.now()-new Date(r.acceptedAt).getTime()<10000 && <TouchableOpacity onPress={()=>releaseTestRequest(r.id)} style={{padding:8,backgroundColor:'#75513C',borderRadius:7}}><Text style={{color:'#FFFFFF',fontWeight:'800'}}>Скасувати без штрафу (10 с)</Text></TouchableOpacity>}
             </View>)}
-            {testRequests.filter(r=>r.status==='searching'&&!r.isMine).slice(0,5).map(r=><View key={r.id} style={{backgroundColor:'#193247',padding:10,borderRadius:10,flexDirection:'row',alignItems:'center',gap:8}}>
-              <Text style={{color:'#FFFFFF',flex:1,fontSize:12}} numberOfLines={2}>{r.origin} → {r.destination}</Text>
-              <TouchableOpacity onPress={()=>acceptTestRequest(r.id)} style={{backgroundColor:'#32766E',padding:9,borderRadius:8}}><Text style={{color:'#FFFFFF',fontWeight:'800'}}>Прийняти</Text></TouchableOpacity>
-            </View>)}
           </View><DriverOfferList liveRequests={testRequests.filter(r=>r.status==='searching')} onRefresh={() => refreshTestRequests(true)} design={design} view={driverView} selectedOffer={driverOffer} onSelectOffer={(offer) => { setDriverOffer(offer); setDriverView('offer'); }} onBack={() => { setDriverOffer(null); setDriverView('list'); }} /></View>}
 
           {tab === 'home' && mode === 'admin' && (
             <View style={{gap:10}}>
               <Text style={styles.pageTitle}>Адмін · Тестування</Text>
               <View style={{flexDirection:'row',gap:5}}>
-                {([['requests','Заявки'],['status','Статуси'],['logs','Логи'],['finance','Фінанси']] as const).map(([key,label])=><TouchableOpacity key={key} onPress={()=>{setAdminSection(key);if(key==='requests')refreshTestRequests(true);}} style={{flex:1,paddingVertical:10,borderRadius:9,alignItems:'center',backgroundColor:adminSection===key?'#145C46':'#243B4B',borderWidth:1,borderColor:adminSection===key?'#35D99B':'#345368'}}><Text style={{color:'#FFFFFF',fontWeight:'800',fontSize:12}}>{label}</Text></TouchableOpacity>)}
+                {([['requests','Маршрути'],['status','Статуси'],['logs','Логи'],['finance','Фінанси']] as const).map(([key,label])=><TouchableOpacity key={key} onPress={()=>{setAdminSection(key);if(key==='requests')refreshTestRequests(true);}} style={{flex:1,paddingVertical:10,borderRadius:9,alignItems:'center',backgroundColor:adminSection===key?'#145C46':'#243B4B',borderWidth:1,borderColor:adminSection===key?'#35D99B':'#345368'}}><Text style={{color:'#FFFFFF',fontWeight:'800',fontSize:12}}>{label}</Text></TouchableOpacity>)}
               </View>
               {adminSection==='requests' && <>
                 {!!adminDeleteError && <Text style={{color:'#FF9292',fontWeight:'700'}}>{adminDeleteError}</Text>}
-                <Text style={styles.pageSubtitle}>Усі тестові заявки · незалежно від фільтрів водія · оновлення кожні 5 с</Text>
-                <Text style={{color:'#49E5A2',fontWeight:'900',fontSize:16}}>Заявок: {adminRows.length}</Text>
+                <DriverOfferList key="admin-seed" adminTools liveRequests={[]} onRefresh={()=>refreshTestRequests(true)} design={design} view="list" selectedOffer={null} onSelectOffer={()=>{}} onBack={()=>{}}/>
+                <Text style={{color:'#49E5A2',fontWeight:'900',fontSize:16}}>Маршрутів: {adminRows.length}</Text>
                 <View style={{flexDirection:'row',gap:8}}>{[false,true].map(v=><TouchableOpacity key={String(v)} onPress={()=>setAdminArchive(v)} style={{flex:1,padding:10,backgroundColor:adminArchive===v?'#17694F':'#243D49',borderRadius:8}}><Text style={{color:'#FFFFFF',textAlign:'center'}}>{v?'Закриті':'Активні'}</Text></TouchableOpacity>)}</View>
-                {adminRows.length===0?<View style={styles.emptyCard}><Text style={styles.emptyTitle}>Заявок поки немає</Text><Text style={styles.emptyText}>Створи маршрут у режимі пасажира.</Text></View>:adminRows.map(request=><TestRequestCard key={request.id} request={request} onCancel={id=>adminDelete([id])} admin/>)}
+                {adminRows.length===0?<View style={styles.emptyCard}><Text style={styles.emptyTitle}>Заявок поки немає</Text><Text style={styles.emptyText}>Створи маршрут у режимі пасажира.</Text></View>:<ScrollView horizontal><View style={{minWidth:680}}><View style={{flexDirection:'row',backgroundColor:'#344454',padding:6}}>{['ID','Посадка','Висадка','Час','Статус',''].map((v,i)=><Text key={i} style={{color:'#FFFFFF',width:[75,190,190,95,95,35][i],fontSize:12,fontWeight:'700'}}>{v}</Text>)}</View>{adminRows.map(r=><View key={r.id} style={{flexDirection:'row',padding:6,borderBottomWidth:1,borderColor:'#344454',alignItems:'center'}}>{[r.id.slice(0,8),r.origin,r.destination,new Date(r.departureStart).toLocaleTimeString('uk-UA'),r.status].map((v,i)=><Text key={i} style={{color:'#E2E8F0',width:[75,190,190,95,95][i],fontSize:12}}>{v}</Text>)}{!adminArchive&&<TouchableOpacity onPress={()=>adminDelete([r.id])}><Text style={{color:'#FF9EAD',fontSize:17}}>×</Text></TouchableOpacity>}</View>)}</View></ScrollView>}
                 {!adminArchive && adminRows.length>0 && <TouchableOpacity style={styles.cancelRequestButton} onPress={()=>adminDelete(adminRows.map(r=>r.id))}><Text style={styles.cancelRequestText}>Видалити всі активні заявки</Text></TouchableOpacity>}
                 <TouchableOpacity style={styles.secondaryButton} onPress={()=>refreshTestRequests(true)}><Text style={styles.secondaryButtonText}>Оновити зараз</Text></TouchableOpacity>
               </>}
@@ -712,9 +707,9 @@ export default function App() {
         {!menuOpen && tab==='home' && mode==='passenger' && <View style={{flexDirection:'row',gap:7,paddingHorizontal:9,paddingBottom:7}}><TouchableOpacity style={[styles.primaryButton,{flex:1,marginTop:0,backgroundColor:'#47B69F'}]} disabled={savingRequest||distanceKm===null||routeBusy} onPress={createTestRequest}><Text style={[styles.primaryButtonText,{color:'#061C13'}]}>{savingRequest?'Зберігаємо…':'Замовити'}</Text></TouchableOpacity><TouchableOpacity onPress={()=>setUrgency(v=>v==='now'?'flex':'now')} style={{width:50,alignItems:'center',justifyContent:'center',backgroundColor:urgency==='now'?'#47B69F':'#243D49',borderRadius:10}}><Text style={{color:'#FFFFFF',fontSize:25}}>◷</Text></TouchableOpacity></View>}
         {!menuOpen && tab === 'home' && mode === 'driver' && <View style={{flexDirection:'row',marginHorizontal:7,marginBottom:5,padding:2,gap:3,backgroundColor:'#0E1A27',borderRadius:13,borderWidth:1,borderColor:'#273A4B'}}>
           {([['list','Список'],['map','Карта'],['offer','Заявка']] as const).map(([key,label])=>(
-            <TouchableOpacity key={key} onPress={()=>{setDriverView(key);if(key!=='offer')setDriverOffer(null);}} style={{flex:1,flexDirection:'row',alignItems:'center',justifyContent:'center',gap:6,paddingVertical:4,borderRadius:10,backgroundColor:driverView===key?'#174335':'transparent',borderWidth:1,borderColor:driverView===key?'#00DB7C':'transparent'}}>
+            <TouchableOpacity key={key} onPress={()=>{setDriverView(key);if(key!=='offer')setDriverOffer(null);}} style={{flex:1,flexDirection:'row',alignItems:'center',justifyContent:'center',gap:6,paddingVertical:4,borderRadius:10,backgroundColor:driverView===key?'#D1D5DB':'transparent',borderWidth:1,borderColor:driverView===key?'#E5E7EB':'transparent'}}>
               <NavGraphic kind={key} active={driverView===key} design={design} />
-              <Text style={{color:driverView===key?'#F3FFF9':'#A8BAC9',fontSize:12,fontWeight:driverView===key?'900':'700'}}>{label}</Text>
+              <Text style={{color:driverView===key?'#172331':'#A8BAC9',fontSize:12,fontWeight:driverView===key?'900':'700'}}>{label}</Text>
             </TouchableOpacity>
           ))}
         </View>}
@@ -940,7 +935,7 @@ function RadiusSlider({value,onChange,max=15}:{value:number;onChange:(v:number)=
     <View style={{flexDirection:'row',justifyContent:'space-between'}}><Text style={{color:'#8499A8'}}>0,5 км</Text><Text style={{color:'#8499A8'}}>{max} км · крок 0,5</Text></View>
   </View>;
 }
-function DriverOfferList({ liveRequests, onRefresh, design, view, selectedOffer, onSelectOffer, onBack }: { liveRequests: TestPassengerRequest[]; onRefresh: () => void; design: Design; view: 'list' | 'map' | 'offer'; selectedOffer: DriverOffer | null; onSelectOffer: (offer: DriverOffer) => void; onBack: () => void }) {
+function DriverOfferList({ liveRequests, onRefresh, design, view, selectedOffer, onSelectOffer, onBack, adminTools=false }: { adminTools?: boolean; liveRequests: TestPassengerRequest[]; onRefresh: () => void; design: Design; view: 'list' | 'map' | 'offer'; selectedOffer: DriverOffer | null; onSelectOffer: (offer: DriverOffer) => void; onBack: () => void }) {
   const readDriverFilter=(key:string,fallback:number|boolean)=>{
     if(Platform.OS!=='web'||typeof window==='undefined')return fallback;
     try{const value=JSON.parse(window.localStorage.getItem('rs-driver-filter-'+key)||'null');return typeof value===typeof fallback?value:fallback;}catch{return fallback;}
@@ -1242,6 +1237,7 @@ function DriverOfferList({ liveRequests, onRefresh, design, view, selectedOffer,
       });
     }
   }
+  if(adminTools) return <View style={{gap:6}}><TouchableOpacity disabled={!driverStart||!destinationPoint||seedBusy} onPress={seedNearbyRequests} style={driverStyles.filter}><Text style={driverStyles.filterValue}>{seedBusy?'Створюємо…':'Створити 3 тестові маршрути'}</Text></TouchableOpacity><Text style={{color:'#AFC8D6',fontSize:11}}>{seedMessage||(!driverStart||!destinationPoint?'Спочатку вкажи початок і фінал водія':'За збереженим маршрутом водія')}</Text></View>;
   if (view === 'offer') return selectedOffer ? <DriverOfferDetail design={design} offer={selectedOffer} increase={increase} setIncrease={setIncrease} onBack={onBack} driverStart={driverStart} driverEnd={destinationPoint} /> : <View style={driverStyles.wrap}><Text style={driverStyles.empty}>Заявку ще не вибрано. Відкрий «Список» і натисни на потрібну комбінацію.</Text></View>;
   if(filterScreen) return <View style={{flex:1,backgroundColor:'#152231',padding:12,gap:12}}>
     <Text style={{color:'#FFFFFF',fontSize:20,fontWeight:'900'}}>{filterScreen==='all'?'Фільтр замовлень':filterScreen==='pickup'?'Подача':'Фінал'} · налаштування</Text>
@@ -1249,12 +1245,12 @@ function DriverOfferList({ liveRequests, onRefresh, design, view, selectedOffer,
       <View style={{flexDirection:'row',alignItems:'center',gap:8}}><Text style={{color:'#B2C4D0',flex:1}} numberOfLines={1}>{startPoint?.label||gpsMessage}</Text><TouchableOpacity onPress={requestGps} style={{padding:10,backgroundColor:'#193B32',borderRadius:10}}><Text style={{color:'#00F082',fontWeight:'900'}}>⌖ GPS</Text></TouchableOpacity></View>
       <DriverAddressPicker label="Початкова адреса" value={manualStart} onValue={setManualStart} onPoint={setStartPoint} suggestions={manualSuggestions} onSelect={p=>{setStartPoint(p);setManualStart(p.label);setManualSuggestions([]);}} error={setDriverRouteError}/>
       <Text style={{color:'#52C7AF',fontWeight:'900',fontSize:20}}>≤ {pickupLimit.toFixed(1)} км</Text>
-      <RadiusSlider value={pickupLimit} onChange={setPickupLimit}/>
+      <RadiusSlider max={7} value={pickupLimit} onChange={setPickupLimit}/>
       <RouteMapPreview detail routes={driverStart?[{stops:[toMapPoint(driverStart),toMapPoint(driverStart)],kind:'driver',color:'#54C7AD'}]:[]}/>
     </>:<>
       <DriverAddressPicker label="Кінцева адреса" value={destination} onValue={setDestination} onPoint={setDestinationPoint} suggestions={destinationSuggestions} onSelect={p=>{setDestinationPoint(p);setDestination(p.label);setDestinationSuggestions([]);}} error={setDriverRouteError}/>
       <Text style={{color:'#52C7AF',fontWeight:'900',fontSize:20}}>≤ {finalLimit.toFixed(1)} км</Text>
-      <RadiusSlider value={finalLimit} onChange={setFinalLimit}/>
+      <RadiusSlider max={7} value={finalLimit} onChange={setFinalLimit}/>
       <RouteMapPreview detail routes={destinationPoint?[{stops:[toMapPoint(destinationPoint),toMapPoint(destinationPoint)],kind:'driver',color:'#54C7AD'}]:[]}/>
     </>}
     {!!driverRouteError&&<Text style={{color:'#FF9C9C'}}>{driverRouteError}</Text>}
@@ -1262,28 +1258,16 @@ function DriverOfferList({ liveRequests, onRefresh, design, view, selectedOffer,
   </View>;
   return (
     <View style={[driverStyles.wrap, design === 'new' && { backgroundColor: '#E9F0F6', padding: 8, borderRadius: 14 }]}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 2 }}><Text style={[driverStyles.heading, design === 'new' && { color: '#27495E' }]}>Маршрути</Text><Text style={{ color: design === 'new' ? '#526D7D' : '#91A8B7', fontSize: 11 }}>{liveRequests.length} активних пасажирських заявок</Text></View>
-      {view === 'list' && <TouchableOpacity disabled={!driverStart||!destinationPoint||seedBusy} onPress={seedNearbyRequests} style={{padding:11,marginBottom:7,borderRadius:12,backgroundColor:'#285064',borderWidth:1,borderColor:'#4E8291',opacity:!driverStart||!destinationPoint||seedBusy?.55:1}}>
-        <Text style={{color:'#E8F7FF',fontSize:12,fontWeight:'800'}}>{seedBusy?'Створюємо заявки…':'＋ Створити 3 заявки з відхиленнями від маршруту'}</Text>
-      </TouchableOpacity>}
-      {!!seedMessage && view === 'list' && <Text style={{color:'#AFC8D6',fontSize:11,marginBottom:5}}>{seedMessage}</Text>}
-      <View style={{flexDirection:'row',justifyContent:'space-between',alignItems:'center',marginBottom:5}}>
-        <Text style={{color:'#B8CBD7',fontSize:11}}>Реальні тестові заявки: {liveRequests.length}</Text>
-        <TouchableOpacity onPress={()=>setShowDemo(v=>!v)} style={{paddingVertical:4,paddingHorizontal:9,borderRadius:9,backgroundColor:showDemo?'#26473B':'#233341'}}>
-          <Text style={{color:showDemo?'#00EF86':'#A9BAC7',fontSize:11,fontWeight:'800'}}>Демо {showDemo?'УВІМК.':'ВИМК.'}</Text>
-        </TouchableOpacity>
-      </View>
-      {!!demoRouteStatus&&<Text style={{color:'#A9BAC7',fontSize:10,marginBottom:4}}>{demoRouteStatus}</Text>}
       <TouchableOpacity accessibilityRole="switch" accessibilityState={{checked:online}} onPress={()=>{const next=!online;setOnline(next);if(Platform.OS==='web'&&typeof window!=='undefined')window.localStorage.setItem('routeshare.driver-filter.online',JSON.stringify(next));}} style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between',backgroundColor:'#162A38',borderRadius:10,paddingHorizontal:12,paddingVertical:9,marginBottom:7,borderWidth:1,borderColor:online?'#1D9B70':'#566373'}}>
         <Text style={{color:'#FFFFFF',fontWeight:'800',fontSize:14}}>Пошук пасажирів</Text>
         <Text style={{color:online?'#42E5A3':'#AAB4BF',fontWeight:'900',fontSize:14}}>{online?'● ONLINE':'○ OFFLINE'}</Text>
       </TouchableOpacity>
-      <TouchableOpacity onPress={()=>setFilterScreen('all')} style={[driverStyles.filter,{flexDirection:'row',justifyContent:'space-between',paddingHorizontal:12,marginBottom:7}]}>
-        <Text style={{color:'#FFFFFF',fontSize:14,fontWeight:'900'}}>☷ Фільтр замовлень</Text>
-        <Text style={{color:'#A9BAC7',fontSize:11}}>{seats} місць · {pickupLimit.toFixed(1)} / {finalLimit.toFixed(1)} км  ›</Text>
-      </TouchableOpacity>
-
-
+      <View style={{flexDirection:'row',gap:6,alignItems:'center'}}>
+        <TouchableOpacity onPress={()=>setFilterScreen('all')} style={driverStyles.filter}><Text style={driverStyles.legend}>Місць</Text><Text style={driverStyles.filterValue}>{seats} ▾</Text></TouchableOpacity>
+        <TouchableOpacity onPress={()=>setFilterScreen('pickup')} style={driverStyles.filter}><Text style={driverStyles.legend}>Подача</Text><Text style={driverStyles.filterValue}>{pickupLimit.toFixed(1)} км</Text></TouchableOpacity>
+        <TouchableOpacity onPress={()=>setFilterScreen('final')} style={driverStyles.filter}><Text style={driverStyles.legend}>Фінал</Text><Text style={driverStyles.filterValue}>{finalLimit.toFixed(1)} км</Text></TouchableOpacity>
+      </View>
+      <TouchableOpacity onPress={()=>setUnique(v=>!v)}><Text style={{color:'#C4CED8',fontSize:12}}>{unique?'☑':'☐'} Унікальні</Text></TouchableOpacity>
       {view === 'map' && <RouteMapPreview detail={false} routes={mapRoutes} />}
       {view === 'list' && <View style={driverStyles.sortRow}>
         <Text style={[driverStyles.count, design === 'new' && { color: '#27495E' }]}>Заявки ({offers.length})</Text>
