@@ -2,6 +2,7 @@
 <html lang="uk">
 <head>
   <meta charset="utf-8">
+  <base target="_blank">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
   <style>
@@ -123,8 +124,13 @@
       const map = L.map('map', { zoomControl: true, zoomSnap: 0, zoomDelta: 0.25, wheelPxPerZoomLevel: 120, zoomAnimation: true }).setView([50.43, 30.55], 11);
       L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
         maxZoom: 19,
-        attribution: '© OpenStreetMap contributors',
+        attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a>',
       }).addTo(map);
+      map.attributionControl.setPrefix('<a href="https://leafletjs.com/" target="_blank" rel="noopener noreferrer">Leaflet</a>');
+      document.addEventListener('click', event => {
+        const link = event.target.closest?.('.leaflet-control-attribution a');
+        if (link) { link.target = '_blank'; link.rel = 'noopener noreferrer'; }
+      }, true);
       const layers = L.featureGroup().addTo(map);
       // Long press works with mouse and touch; ignore panning and dragging.
       let holdTimer = null;
