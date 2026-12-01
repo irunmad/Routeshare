@@ -1062,7 +1062,6 @@ function DriverOfferList({ liveRequests, onRefresh, design, view, selectedOffer,
     finally{setSeedBusy(false);}
   };
   const [showDemo, setShowDemo] = useState(false);
-  const [testToolsOpen,setTestToolsOpen]=useState(false);
   const [sortBy, setSortBy] = useState<'km' | 'hour'>('km');
   const [replaceName, setReplaceName] = useState<string | null>(null);
   const [increase, setIncrease] = useState(0);
@@ -1264,11 +1263,7 @@ function DriverOfferList({ liveRequests, onRefresh, design, view, selectedOffer,
   return (
     <View style={[driverStyles.wrap, design === 'new' && { backgroundColor: '#E9F0F6', padding: 8, borderRadius: 14 }]}>
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 2 }}><Text style={[driverStyles.heading, design === 'new' && { color: '#27495E' }]}>Маршрути</Text><Text style={{ color: design === 'new' ? '#526D7D' : '#91A8B7', fontSize: 11 }}>{liveRequests.length} активних пасажирських заявок</Text></View>
-      {view === 'list' && <View style={{marginBottom:8}}>
-        <TouchableOpacity onPress={()=>setTestToolsOpen(v=>!v)} style={{minHeight:36,flexDirection:'row',alignItems:'center',justifyContent:'space-between',paddingHorizontal:10}}>
-          <Text style={{color:design==='new'?'#526D7D':'#AFC8D6',fontSize:12,fontWeight:'600'}}>Тестові інструменти · {liveRequests.length} заявок</Text><Text style={{color:design==='new'?'#526D7D':'#AFC8D6'}}>{testToolsOpen?'−':'+'}</Text>
-        </TouchableOpacity>
-        {testToolsOpen && <View style={{gap:6}}>      {view === 'list' && <TouchableOpacity disabled={!driverStart||!destinationPoint||seedBusy} onPress={seedNearbyRequests} style={{padding:11,marginBottom:7,borderRadius:12,backgroundColor:'#285064',borderWidth:1,borderColor:'#4E8291',opacity:!driverStart||!destinationPoint||seedBusy?.55:1}}>
+      {view === 'list' && <TouchableOpacity disabled={!driverStart||!destinationPoint||seedBusy} onPress={seedNearbyRequests} style={{padding:11,marginBottom:7,borderRadius:12,backgroundColor:'#285064',borderWidth:1,borderColor:'#4E8291',opacity:!driverStart||!destinationPoint||seedBusy?.55:1}}>
         <Text style={{color:'#E8F7FF',fontSize:12,fontWeight:'800'}}>{seedBusy?'Створюємо заявки…':'＋ Створити 3 заявки з відхиленнями від маршруту'}</Text>
       </TouchableOpacity>}
       {!!seedMessage && view === 'list' && <Text style={{color:'#AFC8D6',fontSize:11,marginBottom:5}}>{seedMessage}</Text>}
@@ -1279,8 +1274,6 @@ function DriverOfferList({ liveRequests, onRefresh, design, view, selectedOffer,
         </TouchableOpacity>
       </View>
       {!!demoRouteStatus&&<Text style={{color:'#A9BAC7',fontSize:10,marginBottom:4}}>{demoRouteStatus}</Text>}
-</View>}
-      </View>}
       <TouchableOpacity accessibilityRole="switch" accessibilityState={{checked:online}} onPress={()=>{const next=!online;setOnline(next);if(Platform.OS==='web'&&typeof window!=='undefined')window.localStorage.setItem('routeshare.driver-filter.online',JSON.stringify(next));}} style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between',backgroundColor:'#162A38',borderRadius:10,paddingHorizontal:12,paddingVertical:9,marginBottom:7,borderWidth:1,borderColor:online?'#1D9B70':'#566373'}}>
         <Text style={{color:'#FFFFFF',fontWeight:'800',fontSize:14}}>Пошук пасажирів</Text>
         <Text style={{color:online?'#42E5A3':'#AAB4BF',fontWeight:'900',fontSize:14}}>{online?'● ONLINE':'○ OFFLINE'}</Text>
@@ -1301,14 +1294,17 @@ function DriverOfferList({ liveRequests, onRefresh, design, view, selectedOffer,
       {view === 'list' && <Text style={{ color: design === 'new' ? '#526D7D' : '#9DB2C2', fontSize: 11, marginBottom: 5 }}>{matchingState}{comboStatus ? ' · '+comboStatus : ''}</Text>}
       {view === 'list' && offers.length === 0 && <Text style={driverStyles.empty}>{online?'Немає варіантів для цих фільтрів.':'Пошук вимкнено. Поточна поїздка не скасовується.'}</Text>}
       {view === 'list' && offers.map(o => (
-        <TouchableOpacity key={o.id} onPress={() => onSelectOffer(o)} activeOpacity={0.8} style={[driverStyles.offer, { borderColor: '#33495C', borderLeftColor: o.color, borderLeftWidth: 4, borderTopWidth: 1, borderRightWidth: 1, borderBottomWidth: 1, borderRadius: 12, paddingVertical: 10, marginBottom: 8 }, design === 'new' && { backgroundColor: '#FFFFFF' }]}>
+        <TouchableOpacity key={o.id} onPress={() => onSelectOffer(o)} activeOpacity={0.8} style={[driverStyles.offer, { borderColor: '#33495C', borderLeftColor: o.color, borderLeftWidth: 4, borderTopWidth: 1, borderRightWidth: 1, borderBottomWidth: 1, borderRadius: 16, paddingVertical: 12, marginBottom: 9, shadowColor: '#000000', shadowOpacity: 0.10, shadowRadius: 3, shadowOffset: {width:0,height:2}, elevation: 1 }, design === 'new' && { backgroundColor: '#FFFFFF' }]}>
 
-          <View style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between',marginBottom:8}}>
-            <Text style={{color:design==='new'?'#17364A':'#F4F8FC',fontSize:30,fontWeight:'800'}}>₴{o.amount}</Text>
-            <View style={{alignItems:'flex-end'}}><Text style={{color:design==='new'?'#526D7D':'#B4C4D2',fontSize:13}}>{o.passengers.length} пас. · {o.distance.toFixed(1)} км</Text><Text style={{color:design==='new'?'#526D7D':'#B4C4D2',fontSize:12}}>≈ {o.minutes} хв</Text></View>
+          <View pointerEvents="none" style={{position:'absolute',left:1,right:1,top:1,height:155,overflow:'hidden',borderTopLeftRadius:15,borderTopRightRadius:15}}>
+            <Image resizeMode="stretch" source={{uri:'data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="400" height="155"><defs><linearGradient id="fade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="'+o.color+'" stop-opacity=".07"/><stop offset=".35" stop-color="'+o.color+'" stop-opacity=".035"/><stop offset=".76" stop-color="'+o.color+'" stop-opacity=".012"/><stop offset="1" stop-color="'+o.color+'" stop-opacity="0"/></linearGradient></defs><rect width="400" height="105" fill="url(#fade)"/></svg>')}} style={{width:'100%',height:155}} />
           </View>
-          <View style={{flexDirection:'row',gap:8,marginBottom:10}}>
-            {([{key:'km',value:perKm(o).toFixed(1),unit:'₴/км'},{key:'hour',value:Math.round(perHour(o)).toLocaleString('uk-UA'),unit:'₴/год'}] as const).map(m=><View key={m.key} style={{flex:1,borderRadius:10,paddingHorizontal:10,paddingVertical:7,backgroundColor:sortBy===m.key?(design==='new'?'#DDF5E9':'#193C35'):(design==='new'?'#EDF2F6':'#223347')}}><Text style={{color:sortBy===m.key?(design==='new'?'#08734F':'#79E3B6'):(design==='new'?'#17364A':'#E6EDF5'),fontSize:22,fontWeight:'800'}}>{m.value} <Text style={{fontSize:12,fontWeight:'600'}}>{m.unit}</Text></Text></View>)}
+          <View style={[driverStyles.metrics,{gap:4,alignItems:'center'}]}>
+            <Text style={[driverStyles.total,{flexShrink:0,color:'#FFFFFF',textShadowColor:'transparent',textShadowRadius:0,textShadowOffset:{width:0,height:0}}]}>₴{o.amount}</Text>
+            <Text style={{fontSize:10,color:'#A5B4C1',flexShrink:0}}>▴ {o.distance.toFixed(1)} км</Text>
+            <Text style={[driverStyles.metric,{flexShrink:0,fontSize:11}]}><Text style={[driverStyles.green,{fontSize:17}]}>{perKm(o).toFixed(1)}</Text> ₴/км</Text>
+            <Text style={{fontSize:10,color:'#A5B4C1',flexShrink:0}}>◷ {o.minutes} хв</Text>
+            <Text style={[driverStyles.metric,{flexShrink:0,fontSize:11}]}><Text style={[driverStyles.orange,{fontSize:16}]}>{Math.round(perHour(o)).toLocaleString('uk-UA')}</Text> ₴/год</Text>
           </View>
           <View style={{gap:2,marginBottom:4}}>
             <View style={{flexDirection:'row',alignItems:'center',gap:5,minHeight:20}}>
@@ -1325,7 +1321,7 @@ function DriverOfferList({ liveRequests, onRefresh, design, view, selectedOffer,
           </View>
 
           {o.passengers.map(p => (
-            <View key={p.name+'-'+p.pickup+'-'+p.dropoff} style={driverStyles.person}>
+            <View key={p.name} style={driverStyles.person}>
               <View style={driverStyles.personAvatar}><Text style={driverStyles.personAvatarText}>{p.avatar}</Text></View>
               <Text numberOfLines={1} style={[driverStyles.personName, design === 'new' && { color: '#163D54' }]}>{p.name}</Text>
               <Text style={[driverStyles.acceptance, design === 'new' && { color: '#00854E' }]}>{p.acceptance}%</Text>
