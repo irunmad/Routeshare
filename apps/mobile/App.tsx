@@ -1077,6 +1077,8 @@ function DriverOfferList({ liveRequests, onRefresh, design, view, selectedOffer,
   const [manualStart, setManualStart] = useState(()=>savedDriverRoute().start?.label||'');
   const [manualSuggestions, setManualSuggestions] = useState<AddressSuggestion[]>([]);
   const [manualOpen, setManualOpen] = useState(false);
+  const [filterOwner,setFilterOwner]=useState<'list'|'map'|'offer'>('list');
+  const [seatMenu,setSeatMenu]=useState(false);
   const [filterScreen,setFilterScreen] = useState<'pickup'|'final'|'all'|null>(null);
   const [startPoint, setStartPoint] = useState<AddressSuggestion | null>(()=>savedDriverRoute().start||null);
   useEffect(()=>{if(Platform.OS==='web'&&typeof window!=='undefined')window.localStorage.setItem('rs-driver-route',JSON.stringify({start:startPoint,end:destinationPoint}));},[startPoint,destinationPoint]);
@@ -1245,22 +1247,20 @@ function DriverOfferList({ liveRequests, onRefresh, design, view, selectedOffer,
     if(filterScreen==='pickup'){setStartPoint(p);setManualStart(p.label);setManualSuggestions([]);}
     else {setDestinationPoint(p);setDestination(p.label);setDestinationSuggestions([]);}
   };
-  if(filterScreen) return <View style={{flex:1,backgroundColor:'#152231',padding:12,gap:12}}>
-    <Text style={{color:'#FFFFFF',fontSize:20,fontWeight:'900'}}>{filterScreen==='all'?'Фільтр замовлень':filterScreen==='pickup'?'Подача':'Фінал'} · налаштування</Text>
-    {filterScreen==='all'?<><View style={{flexDirection:'row',gap:8}}><TouchableOpacity onPress={()=>setFilterScreen('pickup')} style={driverStyles.filter}><Text style={driverStyles.filterValue}>↗ Подача · {pickupLimit.toFixed(1)} км</Text></TouchableOpacity><TouchableOpacity onPress={()=>setFilterScreen('final')} style={driverStyles.filter}><Text style={driverStyles.filterValue}>⚑ Фінал · {finalLimit.toFixed(1)} км</Text></TouchableOpacity></View><Text style={{color:'#FFFFFF'}}>Місць: {seats}</Text><View style={{flexDirection:'row',gap:8}}>{[1,2,3].map(n=><TouchableOpacity key={n} onPress={()=>{setSeats(n);setFilterScreen(null);}} style={{flex:1,padding:12,borderRadius:8,backgroundColor:seats===n?'#D1D5DB':'#263747'}}><Text style={{textAlign:'center',color:seats===n?'#172331':'#FFFFFF'}}>{n}</Text></TouchableOpacity>)}</View><TouchableOpacity onPress={()=>setUnique(v=>!v)}><Text style={{color:'#52C7AF'}}>Унікальні: {unique?'☑':'☐'}</Text></TouchableOpacity><Text style={{color:'#AABBC8'}}>Налаштування адрес і радіусів відкриваються вище.</Text></>:filterScreen==='pickup'?<>
-      <View style={{flexDirection:'row',alignItems:'center',gap:8}}><Text style={{color:'#B2C4D0',flex:1}} numberOfLines={1}>{startPoint?.label||gpsMessage}</Text><TouchableOpacity onPress={requestGps} style={{padding:10,backgroundColor:'#193B32',borderRadius:10}}><Text style={{color:'#00F082',fontWeight:'900'}}>⌖ GPS</Text></TouchableOpacity></View>
-      <DriverAddressPicker label="Початкова адреса" value={manualStart} onValue={setManualStart} onPoint={setStartPoint} suggestions={manualSuggestions} onSelect={p=>{setStartPoint(p);setManualStart(p.label);setManualSuggestions([]);}} error={setDriverRouteError}/>
-      <Text style={{color:'#52C7AF',fontWeight:'900',fontSize:20}}>≤ {pickupLimit.toFixed(1)} км</Text>
-      <RadiusSlider max={7} value={pickupLimit} onChange={setPickupLimit}/>
-      <RouteMapPreview detail routes={filterMapRoutes} onLongPress={fixFilterPoint}/>
-    </>:<>
-      <DriverAddressPicker label="Кінцева адреса" value={destination} onValue={setDestination} onPoint={setDestinationPoint} suggestions={destinationSuggestions} onSelect={p=>{setDestinationPoint(p);setDestination(p.label);setDestinationSuggestions([]);}} error={setDriverRouteError}/>
-      <Text style={{color:'#52C7AF',fontWeight:'900',fontSize:20}}>≤ {finalLimit.toFixed(1)} км</Text>
-      <RadiusSlider max={7} value={finalLimit} onChange={setFinalLimit}/>
-      <RouteMapPreview detail routes={filterMapRoutes} onLongPress={fixFilterPoint}/>
-    </>}
-    {!!driverRouteError&&<Text style={{color:'#FF9C9C'}}>{driverRouteError}</Text>}
-    <View style={{flexDirection:'row',gap:10,marginTop:'auto'}}>{['Повернутися','Зберегти'].map((name,i)=><TouchableOpacity key={name} onPress={()=>setFilterScreen(null)} style={{flex:1,padding:14,borderRadius:12,backgroundColor:i?'#00D971':'#273747',alignItems:'center'}}><Text style={{color:i?'#09291A':'#FFFFFF',fontWeight:'900'}}>{name}</Text></TouchableOpacity>)}</View>
+  if(filterScreen && view===filterOwner) return <View style={{backgroundColor:'#152231',padding:6,gap:4}}>
+    <View style={{flexDirection:'row',alignItems:'flex-start',gap:6}}>
+      <View style={{flex:1}}><DriverAddressPicker label="Посадка" value={manualStart} onValue={setManualStart} onPoint={setStartPoint} suggestions={manualSuggestions} onSelect={p=>{setStartPoint(p);setManualStart(p.label);setManualSuggestions([]);}} error={setDriverRouteError}/></View>
+      <TouchableOpacity onPress={()=>setFilterScreen('pickup')} style={{padding:10,borderRadius:8,backgroundColor:filterScreen==='pickup'?'#D1D5DB':'#263747'}}><Text style={{color:filterScreen==='pickup'?'#172331':'#FFFFFF'}}>{pickupLimit.toFixed(1)} км</Text></TouchableOpacity>
+    </View>
+    <View style={{flexDirection:'row',alignItems:'flex-start',gap:6}}>
+      <View style={{flex:1}}><DriverAddressPicker label="Кінцева адреса" value={destination} onValue={setDestination} onPoint={setDestinationPoint} suggestions={destinationSuggestions} onSelect={p=>{setDestinationPoint(p);setDestination(p.label);setDestinationSuggestions([]);}} error={setDriverRouteError}/></View>
+      <TouchableOpacity onPress={()=>setFilterScreen('final')} style={{padding:10,borderRadius:8,backgroundColor:filterScreen==='final'?'#D1D5DB':'#263747'}}><Text style={{color:filterScreen==='final'?'#172331':'#FFFFFF'}}>{finalLimit.toFixed(1)} км</Text></TouchableOpacity>
+    </View>
+    <TouchableOpacity onPress={()=>{setStartPoint(null);setManualStart('');requestGps();setFilterScreen('pickup');}}><Text style={{color:'#CBD5E1',fontSize:12}}>⌖ Моє місцеположення</Text></TouchableOpacity>
+    <RadiusSlider max={7} value={filterScreen==='pickup'?pickupLimit:finalLimit} onChange={filterScreen==='pickup'?setPickupLimit:setFinalLimit}/>
+    <RouteMapPreview detail routes={filterMapRoutes} onLongPress={fixFilterPoint} compact/>
+    {!!driverRouteError&&<Text style={{color:'#FF9C9C',fontSize:11}}>{driverRouteError}</Text>}
+    <TouchableOpacity onPress={()=>setFilterScreen(null)} style={{padding:9,borderRadius:8,backgroundColor:'#D1D5DB',alignItems:'center'}}><Text style={{color:'#172331',fontWeight:'700'}}>Готово</Text></TouchableOpacity>
   </View>;
   return (
     <View style={[driverStyles.wrap, design === 'new' && { backgroundColor: '#E9F0F6', padding: 8, borderRadius: 14 }]}>
@@ -1269,10 +1269,11 @@ function DriverOfferList({ liveRequests, onRefresh, design, view, selectedOffer,
         <Text style={{color:online?'#42E5A3':'#AAB4BF',fontWeight:'900',fontSize:14}}>{online?'● ONLINE':'○ OFFLINE'}</Text>
       </TouchableOpacity>
       <View style={{flexDirection:'row',gap:6,alignItems:'center'}}>
-        <TouchableOpacity onPress={()=>setFilterScreen('all')} style={driverStyles.filter}><Text style={driverStyles.legend}>Місць</Text><Text style={driverStyles.filterValue}>{seats} ▾</Text></TouchableOpacity>
-        <TouchableOpacity onPress={()=>setFilterScreen('pickup')} style={driverStyles.filter}><Text style={driverStyles.legend}>Подача</Text><Text style={driverStyles.filterValue}>{pickupLimit.toFixed(1)} км</Text></TouchableOpacity>
-        <TouchableOpacity onPress={()=>setFilterScreen('final')} style={driverStyles.filter}><Text style={driverStyles.legend}>Фінал</Text><Text style={driverStyles.filterValue}>{finalLimit.toFixed(1)} км</Text></TouchableOpacity>
+        <TouchableOpacity onPress={()=>setSeatMenu(v=>!v)} style={driverStyles.filter}><Text style={driverStyles.legend}>Місць</Text><Text style={driverStyles.filterValue}>{seats} ▾</Text></TouchableOpacity>
+        <TouchableOpacity onPress={()=>{setFilterOwner(view);setFilterScreen('pickup');}} style={driverStyles.filter}><Text style={driverStyles.legend}>Подача</Text><Text style={driverStyles.filterValue}>{pickupLimit.toFixed(1)} км</Text><Text numberOfLines={1} style={{color:'#CBD5E1',fontSize:10}}>{startPoint?.label||(gps?'Моє місцеположення':'Не задано')}</Text></TouchableOpacity>
+        <TouchableOpacity onPress={()=>{setFilterOwner(view);setFilterScreen('final');}} style={driverStyles.filter}><Text style={driverStyles.legend}>Фінал</Text><Text style={driverStyles.filterValue}>{finalLimit.toFixed(1)} км</Text><Text numberOfLines={1} style={{color:'#CBD5E1',fontSize:10}}>{destinationPoint?.label||'Не задано'}</Text></TouchableOpacity>
       </View>
+      {seatMenu&&<View style={{flexDirection:'row',gap:5}}>{[1,2,3].map(n=><TouchableOpacity key={n} onPress={()=>{setSeats(n);setSeatMenu(false);}} style={{padding:10,backgroundColor:seats===n?'#D1D5DB':'#263747',borderRadius:6}}><Text style={{color:seats===n?'#172331':'#FFFFFF'}}>{n}</Text></TouchableOpacity>)}</View>}
       <TouchableOpacity onPress={()=>setUnique(v=>!v)}><Text style={{color:'#C4CED8',fontSize:12}}>{unique?'☑':'☐'} Унікальні</Text></TouchableOpacity>
       {view === 'map' && <RouteMapPreview detail={false} routes={mapRoutes} />}
       {view === 'list' && <View style={driverStyles.sortRow}>
@@ -1329,7 +1330,7 @@ function DriverOfferList({ liveRequests, onRefresh, design, view, selectedOffer,
   );
 }
 
-function RouteMapPreview({ detail, routes, onLongPress }: { detail: boolean; routes: MapRoute[]; onLongPress?: (lat:number,lon:number)=>void }) {
+function RouteMapPreview({ detail, routes, onLongPress, compact=false }: { compact?:boolean; detail: boolean; routes: MapRoute[]; onLongPress?: (lat:number,lon:number)=>void }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const payload = JSON.stringify(routes);
   const sendRoutes = useCallback(() => {
@@ -1350,9 +1351,9 @@ function RouteMapPreview({ detail, routes, onLongPress }: { detail: boolean; rou
   },[onLongPress]);
 
   if (Platform.OS !== 'web') return <View style={detailStyles.mapPlaceholder}><Text style={detailStyles.mapText}>Веб-карта доступна у браузері.</Text></View>;
-  return <View style={{ height: onLongPress ? Math.max(150,typeof window !== 'undefined' ? window.innerHeight-300 : 350) : detail ? 350 : Math.max(350, Platform.OS === 'web' && typeof window !== 'undefined' ? Math.min(window.innerWidth - 28, 650) : 350), borderRadius: 9, overflow: 'hidden', borderWidth: 1, borderColor: '#526373' }}>
+  return <View style={{ height: compact ? Math.max(120,typeof window!=='undefined'?window.innerHeight-460:240) : onLongPress ? Math.max(150,typeof window !== 'undefined' ? window.innerHeight-300 : 350) : detail ? 350 : Math.max(350, Platform.OS === 'web' && typeof window !== 'undefined' ? Math.min(window.innerWidth - 28, 650) : 350), borderRadius: 9, overflow: 'hidden', borderWidth: 1, borderColor: '#526373' }}>
     {React.createElement('iframe', {
-      ref: frame, src: './route-map.html?v=12'+(onLongPress?'&quiet=1':''), onLoad: sendRoutes, title: 'Карта маршрутів RouteShare',
+      ref: frame, src: './route-map.html?v=13'+(onLongPress?'&quiet=1':''), onLoad: sendRoutes, title: 'Карта маршрутів RouteShare',
       style: { width: '100%', height: '100%', border: 0 },
     })}
   </View>;
