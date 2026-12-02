@@ -61,7 +61,7 @@ type MapStop = MapPoint | string | null;
 type MapRoute = { radiusKm?: number[]; pointsOnly?: boolean; stops: MapStop[]; color: string; kind: 'driver' | 'passenger' | 'demo'; separate?: boolean; occupancy?: number[]; approach?: MapPoint[]; departure?: MapPoint[]; stopKinds?: ('pickup'|'dropoff')[] };
 type AddressSuggestion = Coordinates & { district?: string; label: string; houseNumber?: string; source?: 'gps' | 'map' };
 
-const passengerGpsLabel = 'Моя GPS-точка';
+const passengerGpsLabel = 'Моє місцеположення';
 const neutralRouteColor = '#171b23';
 const priorityColors = ['#FF183D', '#35FF31', '#007BFF'];
 const toMapPoint = ({ lon, lat }: Coordinates): MapPoint => [lon, lat];
@@ -81,7 +81,7 @@ function requestMapStop(label: string): MapStop {
 }
 
 function displayTestAddress(label: string): string {
-  return parseGpsAddress(label) ? 'GPS-точка' : label;
+  return parseGpsAddress(label) ? 'Адресу не визначено' : label;
 }
 async function lookupAddresses(query: string): Promise<AddressSuggestion[]> {
   const q = query.trim();
@@ -107,7 +107,7 @@ async function lookupAddresses(query: string): Promise<AddressSuggestion[]> {
       for(const f of Array.isArray(data.features)?data.features:[]){
         const p=f.properties||{},coords=f.geometry?.coordinates;
         if(!Array.isArray(coords)||p.countrycode&&String(p.countrycode).toUpperCase()!=='UA')continue;
-        add({label:[p.name,p.street&&p.street!==p.name?p.street:'',p.housenumber,p.city||p.locality||p.county].filter(Boolean).join(', '),lon:Number(coords[0]),lat:Number(coords[1]),houseNumber:p.housenumber});
+        add({label:[p.name,p.street&&p.street!==p.name?p.street:'',p.housenumber,p.city||p.locality||p.county].filter(Boolean).join(', '),lon:Number(coords[0]),lat:Number(coords[1]),houseNumber:p.housenumber,district:p.district||p.suburb||p.locality});
       }
     }catch(e){lastError=String(e);}
     if(unique.size>=8)break;
@@ -123,7 +123,7 @@ async function lookupAddresses(query: string): Promise<AddressSuggestion[]> {
           const addr=p.address||{};
           const road=addr.road||addr.pedestrian||addr.residential||addr.neighbourhood||p.name;
           const place=addr.city||addr.town||addr.village||addr.suburb||'Київ';
-          add({label:[road,addr.house_number,place].filter(Boolean).join(', '),lon:Number(p.lon),lat:Number(p.lat),houseNumber:addr.house_number});
+          add({label:[road,addr.house_number,place].filter(Boolean).join(', '),lon:Number(p.lon),lat:Number(p.lat),houseNumber:addr.house_number,district:addr.city_district||addr.borough||addr.suburb});
         }
       }
     }catch(e){lastError=String(e);}
@@ -162,7 +162,7 @@ async function lookupHouse(street: string, number: string): Promise<AddressSugge
 }
 async function resolveAddress(label: string): Promise<AddressSuggestion | null> {
   const gps = parseGpsAddress(label);
-  if (gps) return { ...gps, label: 'GPS-точка', source: 'gps' };
+  if (gps) return { ...gps, label: 'Адресу не визначено', source: 'gps' };
   if (label === passengerGpsLabel) return null;
   const rows = await lookupAddresses(label);
   return rows[0] || null;
@@ -171,7 +171,14 @@ function reverseLabel(data: any, fallback: string) {
   const a = data.address || {};
   const street = a.road || a.pedestrian || a.square || a.residential || a.footway;
   const name = data.name || a.shop || a.amenity;
-  return {label: [street, a.house_number].filter(Boolean).join(', ') + (street && name && name!==street ? ' ('+name+')' : '') || name || fallback, district: [...new Set([a.neighbourhood,a.suburb,a.city_district,a.borough].filter(Boolean))].join(', ')};
+  const address=[street,a.house_number].filter(Boolean).join(', ');
+  const poi=name&&name!==street&&name!==a.house_number?name:'';
+  return {label:(poi?[poi,address].filter(Boolean).join(' · '):address?(a.house_number?address:'Поруч із '+address):'')||a.suburb||a.village||fallback,district:a.city_district||a.borough||a.suburb||a.neighbourhood||''};
+}
+async function readablePoint(lat:number,lon:number,source:'gps'|'map'):Promise<AddressSuggestion>{
+  const fallback='Адресу не визначено';
+  try{const response=await fetch('https://nominatim.openstreetmap.org/reverse?format=jsonv2&accept-language=uk&lat='+lat+'&lon='+lon);if(response.ok)return {lat,lon,source,...reverseLabel(await response.json(),fallback)};}catch{}
+  return {lat,lon,source,label:fallback};
 }
 async function roadDistanceKm(a: Coordinates, b: Coordinates): Promise<number> {
   const url = 'https://router.project-osrm.org/route/v1/driving/' + a.lon + ',' + a.lat + ';' + b.lon + ',' + b.lat + '?overview=false';
@@ -290,8 +297,8 @@ export default function App() {
     if (Platform.OS !== 'web' || typeof navigator === 'undefined' || !navigator.geolocation) { setPassengerGpsMessage('GPS недоступний'); return; }
     setPassengerGpsMessage('Визначаємо місце…');
     navigator.geolocation.getCurrentPosition(async p => {
-      const point: AddressSuggestion = { label: passengerGpsLabel, lat: p.coords.latitude, lon: p.coords.longitude, source: 'gps' };
-      setFrom(point.label); setFromPoint(point); setPassengerGpsMessage('GPS визначено · можеш змінити адресу вручну');
+      const point = await readablePoint(p.coords.latitude,p.coords.longitude,'gps');
+      setFrom(point.label); setFromPoint(point); setPassengerGpsMessage('Місцеположення визначено');
     }, e => setPassengerGpsMessage('GPS недоступний: ' + e.message + '. Вкажи адресу вручну.'), { enableHighAccuracy: true, timeout: 12000, maximumAge: 10000 });
   };
   const [addressError, setAddressError] = useState('');
@@ -426,7 +433,7 @@ export default function App() {
       await registerTestProfile(activeProfile);
       const created = await createTestPassengerRequest({
         // The test API accepts text addresses, including GPS latitude and longitude.
-        origin: fromPoint.source === 'gps' ? 'GPS ' + fromPoint.lat.toFixed(5) + ', ' + fromPoint.lon.toFixed(5) : from.trim(),
+        origin: from.trim(),
         destination: to.trim(),
         originPoint: {lat:fromPoint.lat,lon:fromPoint.lon},
         destinationPoint: {lat:toPoint.lat,lon:toPoint.lon},
@@ -498,8 +505,8 @@ export default function App() {
     <SafeAreaView style={styles.safe}>
       <StatusBar style="light" />
       <View style={[styles.screen, design === 'new' && { backgroundColor: '#E9F0F6' }]}>
-        <View style={{flexDirection:'row',gap:6,paddingHorizontal:9,paddingVertical:6,backgroundColor:'#152231',borderBottomWidth:1,borderBottomColor:'#294153',alignItems:'center'}}>
-          <TouchableOpacity accessibilityLabel="Відкрити меню" onPress={()=>{setMenuOpen(v=>!v);setAccountScreen('none');}} style={{width:43,minHeight:42,alignItems:'center',justifyContent:'center',borderRadius:11,backgroundColor:'#213247'}}>
+        <View style={{flexDirection:'row',gap:6,paddingHorizontal:9,paddingVertical:6,backgroundColor:'#202020',borderBottomWidth:1,borderBottomColor:'#294153',alignItems:'center'}}>
+          <TouchableOpacity accessibilityLabel="Відкрити меню" onPress={()=>{setMenuOpen(v=>!v);setAccountScreen('none');}} style={{width:43,minHeight:42,alignItems:'center',justifyContent:'center',borderRadius:11,backgroundColor:'#2f2f2f'}}>
             <Text style={{color:'#E8F7FF',fontSize:23,fontWeight:'800'}}>☰</Text>
           </TouchableOpacity>
           {([['passenger','👤 Пасажир'],['driver','🚗 Водій'],['admin','🛡 Адмін']] as const).map(([key,label])=>(
@@ -509,27 +516,27 @@ export default function App() {
           ))}
         </View>
 
-        {menuOpen && <View style={{ flex:1, backgroundColor: '#152231', padding: 18, gap: 16, borderTopWidth: 1, borderTopColor: '#284253' }}>
-          <TouchableOpacity onPress={()=>setSettingsOpen(v=>!v)} style={{padding:12,borderRadius:9,backgroundColor:'#263F53'}}><Text style={{color:'#FFFFFF',fontWeight:'800'}}>⚙ Налаштування {settingsOpen?'▴':'▾'}</Text></TouchableOpacity>
-          {settingsOpen && <View style={{gap:9,padding:12,backgroundColor:'#1A3446',borderRadius:10}}>
+        {menuOpen && <View style={{ flex:1, backgroundColor: '#202020', padding: 18, gap: 16, borderTopWidth: 1, borderTopColor: '#284253' }}>
+          <TouchableOpacity onPress={()=>setSettingsOpen(v=>!v)} style={{padding:12,borderRadius:9,backgroundColor:'#3a3a3a'}}><Text style={{color:'#FFFFFF',fontWeight:'800'}}>⚙ Налаштування {settingsOpen?'▴':'▾'}</Text></TouchableOpacity>
+          {settingsOpen && <View style={{gap:9,padding:12,backgroundColor:'#2e2e2e',borderRadius:10}}>
             <Text style={{color:'#FFFFFF',fontWeight:'800'}}>Оформлення карти</Text>
             {([['light','Світла'],['dark','Темна'],['system','Системна']] as const).map(([value,label])=><TouchableOpacity key={value} onPress={()=>changeMapTheme(value)} style={{padding:10,borderRadius:8,backgroundColor:mapTheme===value?'#D1D5DB':'#263F53'}}><Text style={{color:mapTheme===value?'#172331':'#FFFFFF'}}>{mapTheme===value?'●':'○'}  {label}</Text></TouchableOpacity>)}
             <Text style={{color:'#AFC8D6',fontSize:11}}>Застосовується до нової векторної карти.</Text>
           </View>}
-          {!settingsOpen && mode!=='admin' && <View style={{backgroundColor:'#1A3446',padding:12,borderRadius:12,gap:8}}>
+          {!settingsOpen && mode!=='admin' && <View style={{backgroundColor:'#2e2e2e',padding:12,borderRadius:12,gap:8}}>
             <Text style={{color:'#FFFFFF',fontWeight:'900'}}>💳 {mode==='passenger'?'Баланс пасажира':'Баланс водія'} · ТЕСТ</Text>
             <Text style={{color:'#52E2AD',fontWeight:'900',fontSize:23}}>{testWallet ? ((Number(testWallet.accounts.find(a=>a.kind===(mode==='passenger'?'passenger':'driver'))?.balance||0))/100).toFixed(2) : '—'} грн</Text>
             <Text style={{color:'#AFC8D6',fontSize:11}}>Лише віртуальні кошти. Жодних реальних платежів.</Text>
             {mode==='passenger' && <View style={{flexDirection:'row',gap:7,alignItems:'center'}}>
-              <TextInput value={topupAmount} onChangeText={setTopupAmount} keyboardType="decimal-pad" placeholder="Сума, грн" placeholderTextColor="#8196A4" style={{color:'#FFFFFF',backgroundColor:'#0D2231',padding:9,borderRadius:8,flex:1}}/>
-              <TouchableOpacity disabled={walletBusy} onPress={addVirtualFunds} style={{backgroundColor:'#137B5B',padding:11,borderRadius:8}}><Text style={{color:'#FFFFFF',fontWeight:'800'}}>Поповнити</Text></TouchableOpacity>
+              <TextInput value={topupAmount} onChangeText={setTopupAmount} keyboardType="decimal-pad" placeholder="Сума, грн" placeholderTextColor="#8196A4" style={{color:'#FFFFFF',backgroundColor:'#1d1d1d',padding:9,borderRadius:8,flex:1}}/>
+              <TouchableOpacity disabled={walletBusy} onPress={addVirtualFunds} style={{backgroundColor:'#55575B',padding:11,borderRadius:8}}><Text style={{color:'#FFFFFF',fontWeight:'800'}}>Поповнити</Text></TouchableOpacity>
             </View>}
             <TouchableOpacity onPress={refreshWallet}><Text style={{color:'#9BCFF1',fontSize:12}}>Оновити баланс</Text></TouchableOpacity>
             {testWallet?.transactions.slice(0,5).map(t=><Text key={t.id} style={{color:'#B9CCD7',fontSize:11}}>{t.kind==='topup'?'Поповнення':'Поїздка'} · {(Number(t.amountMinor)/100).toFixed(2)} грн · {new Date(t.createdAt).toLocaleString('uk-UA')}</Text>)}
           </View>}
           <Text style={{ color: '#AFC8D6', fontWeight: '700', fontSize: 12 }}>ОФОРМЛЕННЯ</Text>
           <View style={{ flexDirection: 'row', gap: 8 }}><TouchableOpacity onPress={() => changeDesign('classic')} style={{ padding: 10, borderRadius: 8, borderWidth: 1, borderColor: design === 'classic' ? '#34D97B' : '#54677C' }}><Text style={{ color: '#FFFFFF' }}>Класичний {design === 'classic' ? '✓' : ''}</Text></TouchableOpacity><TouchableOpacity onPress={() => changeDesign('new')} style={{ padding: 10, borderRadius: 8, borderWidth: 1, borderColor: design === 'new' ? '#34D97B' : '#54677C' }}><Text style={{ color: '#FFFFFF' }}>Новий {design === 'new' ? '✓' : ''}</Text></TouchableOpacity></View>
-          <View style={{ padding: 8, borderRadius: 9, backgroundColor: '#263F53', gap: 8 }}>
+          <View style={{ padding: 8, borderRadius: 9, backgroundColor: '#3a3a3a', gap: 8 }}>
             <Text style={{ color: '#FFFFFF', fontWeight: '900' }}>{activeProfile ? activeProfile.avatar + ' ' + activeProfile.name : 'Гість · тестовий режим'}</Text>
             <View style={{ flexDirection: 'row', gap: 10 }}>
               <TouchableOpacity onPress={() => { setAccountScreen('register'); setMenuOpen(false); }}><Text style={{ color: '#66C9BC', fontWeight: '800' }}>Реєстрація</Text></TouchableOpacity>
@@ -537,49 +544,49 @@ export default function App() {
               <TouchableOpacity onPress={() => selectProfile('')}><Text style={{ color: '#DFA4AB', fontWeight: '800' }}>Вихід</Text></TouchableOpacity>
             </View>
           </View>
-          <TouchableOpacity onPress={()=>setMenuOpen(false)} style={{alignSelf:'flex-start',padding:11,borderRadius:10,backgroundColor:'#243949'}}><Text style={{color:'#FFFFFF',fontWeight:'800'}}>← Повернутися</Text></TouchableOpacity>
+          <TouchableOpacity onPress={()=>setMenuOpen(false)} style={{alignSelf:'flex-start',padding:11,borderRadius:10,backgroundColor:'#353535'}}><Text style={{color:'#FFFFFF',fontWeight:'800'}}>← Повернутися</Text></TouchableOpacity>
         </View>}
 
 
-        {!menuOpen && accountScreen !== 'none' && <View style={{ padding: 15, backgroundColor: '#172D40', gap: 11, borderBottomWidth: 1, borderColor: '#3C5C70' }}>
+        {!menuOpen && accountScreen !== 'none' && <View style={{ padding: 15, backgroundColor: '#292929', gap: 11, borderBottomWidth: 1, borderColor: '#3C5C70' }}>
           <Text style={{ color: '#FFFFFF', fontSize: 18, fontWeight: '900' }}>{accountScreen === 'register' ? 'Новий тестовий пасажир' : 'Вхід у тестовий профіль'}</Text>
           <Text style={{ color: '#B9CEDA', fontSize: 12 }}>Профілі зберігаються лише на цьому пристрої. Без паролів та SMS. Не використовуй реальні персональні дані.</Text>
           {accountScreen === 'register' ? <>
-            <TextInput value={profileName} onChangeText={setProfileName} placeholder="Ім’я" placeholderTextColor="#92A8B8" style={{ backgroundColor: '#28465A', color: '#FFFFFF', padding: 12, borderRadius: 8 }} />
-            <TextInput value={profilePhone} onChangeText={setProfilePhone} placeholder="Телефон (тестовий)" placeholderTextColor="#92A8B8" keyboardType="phone-pad" style={{ backgroundColor: '#28465A', color: '#FFFFFF', padding: 12, borderRadius: 8 }} />
+            <TextInput value={profileName} onChangeText={setProfileName} placeholder="Ім’я" placeholderTextColor="#92A8B8" style={{ backgroundColor: '#3f3f3f', color: '#FFFFFF', padding: 12, borderRadius: 8 }} />
+            <TextInput value={profilePhone} onChangeText={setProfilePhone} placeholder="Телефон (тестовий)" placeholderTextColor="#92A8B8" keyboardType="phone-pad" style={{ backgroundColor: '#3f3f3f', color: '#FFFFFF', padding: 12, borderRadius: 8 }} />
             <View style={{ flexDirection: 'row', gap: 9 }}>{([['male','Чоловік'],['female','Жінка'],['other','Інше']] as const).map(([v,l]) => <TouchableOpacity key={v} onPress={() => setProfileGender(v)} style={{ padding: 9, borderWidth: 1, borderColor: profileGender === v ? '#64C7BC' : '#698095', borderRadius: 8 }}><Text style={{ color: '#FFFFFF' }}>{l}</Text></TouchableOpacity>)}</View>
             <View style={{ flexDirection: 'row', gap: 14 }}>{['🙂','😎','👩','👨','🧑','🚴'].map(v => <TouchableOpacity key={v} onPress={() => setProfileAvatar(v)} style={{ padding: 5, borderWidth: profileAvatar === v ? 2 : 0, borderColor: '#64C7BC' }}><Text style={{ fontSize: 25 }}>{v}</Text></TouchableOpacity>)}</View>
-            <TouchableOpacity onPress={registerProfile} style={{ padding: 13, backgroundColor: '#128D68', borderRadius: 8 }}><Text style={{ color: '#FFFFFF', fontWeight: '900' }}>Створити профіль</Text></TouchableOpacity>
-          </> : profiles.length ? profiles.map(p => <TouchableOpacity key={p.id} onPress={() => selectProfile(p.id)} style={{ padding: 12, backgroundColor: '#28465A', borderRadius: 9 }}><Text style={{ color: '#FFFFFF', fontWeight: '800' }}>{p.avatar} {p.name} · {p.phone}</Text></TouchableOpacity>) : <Text style={{ color: '#FFFFFF' }}>Спочатку зареєструй тестового пасажира.</Text>}
+            <TouchableOpacity onPress={registerProfile} style={{ padding: 13, backgroundColor: '#55575B', borderRadius: 8 }}><Text style={{ color: '#FFFFFF', fontWeight: '900' }}>Створити профіль</Text></TouchableOpacity>
+          </> : profiles.length ? profiles.map(p => <TouchableOpacity key={p.id} onPress={() => selectProfile(p.id)} style={{ padding: 12, backgroundColor: '#3f3f3f', borderRadius: 9 }}><Text style={{ color: '#FFFFFF', fontWeight: '800' }}>{p.avatar} {p.name} · {p.phone}</Text></TouchableOpacity>) : <Text style={{ color: '#FFFFFF' }}>Спочатку зареєструй тестового пасажира.</Text>}
           <TouchableOpacity onPress={() => setAccountScreen('none')}><Text style={{ color: '#D6E5F0' }}>Закрити</Text></TouchableOpacity>
         </View>}
         {!menuOpen && <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
           {tab === 'home' && mode === 'passenger' && (
             <>
-              <View style={{backgroundColor:'#101B29',borderRadius:14,padding:9,marginBottom:8,borderWidth:1,borderColor:'#2A4050'}}>
+              <View style={{backgroundColor:'#191919',borderRadius:10,padding:5,marginBottom:3,borderWidth:1,borderColor:'#2A4050'}}>
                 <View style={{flexDirection:'row',alignItems:'center',gap:8,marginBottom:4}}>
                   <Text style={{color:'#48BFA5',fontSize:16}}>●</Text>
-                  <TextInput value={from} onChangeText={v=>{setFrom(v);setFromPoint(null);setEditingAddress('from');setShowPassengerRoute(false);}} onFocus={()=>setEditingAddress('from')} placeholder="Початок маршруту" placeholderTextColor="#8899A8" style={{flex:1,minWidth:0,color:'#FFFFFF',fontSize:16,paddingVertical:10}}/>
+                  <TextInput value={from} onChangeText={v=>{setFrom(v);setFromPoint(null);setEditingAddress('from');setShowPassengerRoute(false);}} onFocus={()=>setEditingAddress('from')} placeholder="Початок маршруту" placeholderTextColor="#8899A8" style={{flex:1,minWidth:0,color:'#FFFFFF',fontSize:14,paddingVertical:3}}/>
                   {houseTarget === 'from' && <View style={{width:85,flexDirection:'row',alignItems:'center',gap:3,borderBottomWidth:1,borderBottomColor:'#48BEA2'}}><TextInput autoFocus value={houseNumber} onChangeText={setHouseNumber} onSubmitEditing={confirmHouse} placeholder="№ дому" placeholderTextColor="#A0ADBA" style={{flex:1,minWidth:0,color:'#FFFFFF',fontSize:14,paddingVertical:7}}/><TouchableOpacity onPress={confirmHouse} disabled={houseBusy}><Text style={{color:'#48BFA5',fontSize:18}}>✓</Text></TouchableOpacity></View>}
                   {!!from && <TouchableOpacity onPress={()=>{setFrom('');setFromPoint(null);setEditingAddress('from');}}><Text style={{color:'#DDE8F2',fontSize:23}}>×</Text></TouchableOpacity>}
-                  <TouchableOpacity onPress={()=>{setMapTarget('from');setEditingAddress(null);}} style={{padding:6}}><Text style={{color:'#4ABFA8',fontSize:23}}>⌖</Text></TouchableOpacity>
+                  <TouchableOpacity onPress={()=>{setMapTarget('from');setEditingAddress(null);}} style={{padding:2}}><Text style={{color:'#4ABFA8',fontSize:20}}>⌖</Text></TouchableOpacity>
                 </View>
-                {!!fromPoint?.district && <Text style={{color:'#8CA7B7',fontSize:10,marginLeft:24}}>{fromPoint.district}</Text>}
-                <View style={{height:1,backgroundColor:'#304253',marginLeft:26}}/>
+                {!!fromPoint?.district && <Text style={{color:'#8CA7B7',fontSize:10,lineHeight:11,marginLeft:24}}>{fromPoint.district}</Text>}
+                <View style={{height:1,backgroundColor:'#3f3f3f',marginLeft:26}}/>
                 <View style={{flexDirection:'row',alignItems:'center',gap:8}}>
                   <Text style={{color:'#D77B88',fontSize:16}}>●</Text>
-                  <TextInput value={to} onChangeText={v=>{setTo(v);setToPoint(null);setEditingAddress('to');setShowPassengerRoute(false);}} onFocus={()=>setEditingAddress('to')} placeholder="Кінець маршруту" placeholderTextColor="#8899A8" style={{flex:1,color:'#FFFFFF',fontSize:16,paddingVertical:10}}/>
+                  <TextInput value={to} onChangeText={v=>{setTo(v);setToPoint(null);setEditingAddress('to');setShowPassengerRoute(false);}} onFocus={()=>setEditingAddress('to')} placeholder="Кінець маршруту" placeholderTextColor="#8899A8" style={{flex:1,color:'#FFFFFF',fontSize:14,paddingVertical:3}}/>
                   {houseTarget === 'to' && <View style={{width:85,flexDirection:'row',alignItems:'center',gap:3,borderBottomWidth:1,borderBottomColor:'#48BEA2'}}><TextInput autoFocus value={houseNumber} onChangeText={setHouseNumber} onSubmitEditing={confirmHouse} placeholder="№ дому" placeholderTextColor="#A0ADBA" style={{flex:1,minWidth:0,color:'#FFFFFF',fontSize:14,paddingVertical:7}}/><TouchableOpacity onPress={confirmHouse} disabled={houseBusy||!houseNumber.trim()}><Text style={{color:'#48BFA5',fontSize:18}}>✓</Text></TouchableOpacity></View>}
                   {!!to && <TouchableOpacity onPress={()=>{setTo('');setToPoint(null);setEditingAddress('to');}}><Text style={{color:'#DDE8F2',fontSize:23}}>×</Text></TouchableOpacity>}
-                  <TouchableOpacity onPress={()=>{setMapTarget('to');setEditingAddress(null);}} style={{padding:6}}><Text style={{color:'#4ABFA8',fontSize:23}}>⌖</Text></TouchableOpacity>
+                  <TouchableOpacity onPress={()=>{setMapTarget('to');setEditingAddress(null);}} style={{padding:2}}><Text style={{color:'#4ABFA8',fontSize:20}}>⌖</Text></TouchableOpacity>
                 </View>
-                {!!toPoint?.district && <Text style={{color:'#8CA7B7',fontSize:10,marginLeft:24}}>{toPoint.district}</Text>}
+                {!!toPoint?.district && <Text style={{color:'#8CA7B7',fontSize:10,lineHeight:11,marginLeft:24}}>{toPoint.district}</Text>}
               </View>
-              {editingAddress && (editingAddress==='from'?from:to).trim().length<2 && addressHistory.length>0 && <View style={{backgroundColor:'#192A38',borderRadius:10,paddingHorizontal:10,marginBottom:8}}>
+              {editingAddress && (editingAddress==='from'?from:to).trim().length<2 && addressHistory.length>0 && <View style={{backgroundColor:'#272727',borderRadius:10,paddingHorizontal:10,marginBottom:8}}>
                 <Text style={{color:'#89A7B5',fontSize:11,marginTop:8}}>НЕДАВНІ АДРЕСИ</Text>
-                {addressHistory.slice(0,6).map((item,i)=><TouchableOpacity key={i} onPress={()=>{rememberAddress(item);if(editingAddress==='from'){setFrom(item.label);setFromPoint(item);}else{setTo(item.label);setToPoint(item);}setEditingAddress(null);}} style={{paddingVertical:11,borderBottomWidth:1,borderBottomColor:'#324452'}}><Text numberOfLines={2} style={{color:'#F3F8FB',fontSize:14}}>◷  {item.label}</Text></TouchableOpacity>)}
+                {addressHistory.slice(0,6).map((item,i)=><TouchableOpacity key={i} onPress={()=>{rememberAddress(item);if(editingAddress==='from'){setFrom(item.label);setFromPoint(item);}else{setTo(item.label);setToPoint(item);}setEditingAddress(null);}} style={{paddingVertical:11,borderBottomWidth:1,borderBottomColor:'#324452'}}><Text numberOfLines={2} style={{color:'#F3F8FB',fontSize:14}}>◷  {item.label}</Text>{!!item.district&&<Text numberOfLines={1} style={{fontSize:10,color:'#A3A3A3'}}>{item.district}</Text>}</TouchableOpacity>)}
               </View>}
-              {editingAddress && suggestions.length>0 && <View style={{backgroundColor:'#192A38',borderRadius:10,paddingHorizontal:10,marginBottom:8}}>
+              {editingAddress && suggestions.length>0 && <View style={{backgroundColor:'#272727',borderRadius:10,paddingHorizontal:10,marginBottom:8}}>
                 {suggestions.slice(0,8).map((item,i)=><TouchableOpacity key={i} onPress={()=>selectAddress(item)} style={{paddingVertical:11,borderBottomWidth:1,borderBottomColor:'#324452'}}><Text numberOfLines={2} style={{color:'#FFFFFF',fontSize:14}}>⌖  {item.label}</Text></TouchableOpacity>)}
               </View>}
               <View style={{paddingHorizontal:4}}>
@@ -589,21 +596,21 @@ export default function App() {
                   {!!addressError && <Text style={{ color: '#D3B29B', fontSize: 12, marginBottom: 8 }}>{addressError}</Text>}
                   {(fromPoint || toPoint) && <>
                     
-                    <RouteMapPreview detail routes={[{stops: fromPoint && toPoint ? [toMapPoint(fromPoint),toMapPoint(toPoint)] : [toMapPoint((fromPoint||toPoint)!),toMapPoint((fromPoint||toPoint)!)],kind:'passenger',color:'#00DB79'}]} onLongPress={async(lat,lon)=>{
+                    <RouteMapPreview detail compact routes={[{stops: fromPoint && toPoint ? [toMapPoint(fromPoint),toMapPoint(toPoint)] : [toMapPoint((fromPoint||toPoint)!),toMapPoint((fromPoint||toPoint)!)],kind:'passenger',color:'#00DB79'}]} onLongPress={async(lat,lon)=>{
                       const reference={lat,lon};
                       const d=(p:Coordinates|null)=>p?Math.hypot((p.lat-lat)*111000,(p.lon-lon)*71000):Infinity;
                       const target=!fromPoint?'from':!toPoint?'to':d(fromPoint)<=d(toPoint)?'from':'to';
-                      let label='GPS '+lat.toFixed(5)+', '+lon.toFixed(5); let district='';
+                      let label='Адресу не визначено'; let district='';
                       try{const response=await fetch('https://nominatim.openstreetmap.org/reverse?format=jsonv2&accept-language=uk&lat='+lat+'&lon='+lon);if(response.ok){const data=await response.json();const formatted=reverseLabel(data,label);label=formatted.label;district=formatted.district;}}catch{}
                       const point:AddressSuggestion={...reference,label,district,source:'map'};
                       if(target==='from'){setFrom(label);setFromPoint(point);}else{setTo(label);setToPoint(point);}
                       setShowPassengerRoute(false);
                     }} />
                   </>}
-                  <Text style={{color:'#A9C3CE',fontSize:12,marginVertical:4}}>{routeBusy?'Розрахунок маршруту…':distanceKm===null?'Вибери обидві точки':distanceKm.toFixed(1)+' км · ≈ '+Math.round(distanceKm/25*60)+' хв (без заторів)'}</Text>
-                  <View style={{flexDirection:'row',alignItems:'center',gap:5,paddingVertical:5}}>
+                  <Text style={{color:'#A9C3CE',fontSize:11,marginVertical:1}}>{routeBusy?'Розрахунок маршруту…':distanceKm===null?'Вибери обидві точки':distanceKm.toFixed(1)+' км · ≈ '+Math.round(distanceKm/25*60)+' хв (без заторів)'}</Text>
+                  <View style={{flexDirection:'row',alignItems:'center',gap:5,paddingVertical:2}}>
                     <Text style={{flex:1,color:'#00F17C',fontWeight:'900',fontSize:24}}>{distanceKm===null?'—':Math.ceil(distanceKm*Math.max(15,Number(rate.replace(',','.'))||15))+' ₴'}</Text>
-                    {[0,10,20,30,50].map(p=><TouchableOpacity key={p} onPress={()=>setRate(String(15*(100+p)/100))} style={{padding:7,borderRadius:7,backgroundColor:Math.abs(Number(rate)-15*(100+p)/100)<0.01?'#17694F':'#243D49'}}><Text style={{color:'#E4F7EF',fontWeight:'800',fontSize:12}}>{p?'+'+p+'%':'0%'}</Text></TouchableOpacity>)}
+                    {[0,10,20,30,50].map(p=><TouchableOpacity key={p} onPress={()=>setRate(String(15*(100+p)/100))} style={{padding:7,borderRadius:7,backgroundColor:Math.abs(Number(rate)-15*(100+p)/100)<0.01?'#66686B':'#393B3E'}}><Text style={{color:'#FFFFFF',fontWeight:'800',fontSize:12}}>{p?'+'+p+'%':'0%'}</Text></TouchableOpacity>)}
                   </View>
                   {requestResult && <View style={{ marginTop: 12, padding: 12, borderRadius: 8, backgroundColor: requestResult.ok ? '#14563C' : '#692C36', borderWidth: 1, borderColor: requestResult.ok ? '#39D58A' : '#FF7883' }}><Text style={{ color: '#FFFFFF', fontSize: 14, fontWeight: '800' }}>{requestResult.message}</Text></View>}
                   {!fromPoint || !toPoint ? <Text style={{ color: '#F3DFA3', marginTop: 8, fontSize: 12 }}>Для створення вибери обидві адреси саме зі списку підказок.</Text> : null}
@@ -613,14 +620,14 @@ export default function App() {
           )}
 
           {tab === 'home' && <View style={{display:mode==='driver'?'flex':'none'}}><View style={{paddingHorizontal:10,paddingTop:8,gap:5}}>
-            {testRequests.filter(r=>(r.status==='accepted'||r.status==='in_trip') && r.acceptedByMe).slice(0,5).map(r=><View key={'accepted-'+r.id} style={{backgroundColor:'#173E40',padding:10,borderRadius:10,gap:5}}>
+            {testRequests.filter(r=>(r.status==='accepted'||r.status==='in_trip') && r.acceptedByMe).slice(0,5).map(r=><View key={'accepted-'+r.id} style={{backgroundColor:'#333333',padding:10,borderRadius:10,gap:5}}>
               <Text style={{color:'#FFFFFF',fontSize:12}}>Прийнята заявка: {r.origin} → {r.destination}</Text>
               <Text style={{color:'#A9D9CF',fontSize:11}}>Водій: {r.driverUserId?.slice(0,8)} · Прийнято {r.acceptedAt ? new Date(r.acceptedAt).toLocaleTimeString('uk-UA') : '—'}</Text>
-              {r.status==='accepted' && <TouchableOpacity onPress={()=>changeTestTrip(r.id,'start')} style={{padding:8,backgroundColor:'#32766E',borderRadius:7}}><Text style={{color:'#FFFFFF',fontWeight:'800'}}>Пасажир сів · Почати поїздку</Text></TouchableOpacity>}
+              {r.status==='accepted' && <TouchableOpacity onPress={()=>changeTestTrip(r.id,'start')} style={{padding:8,backgroundColor:'#616161',borderRadius:7}}><Text style={{color:'#FFFFFF',fontWeight:'800'}}>Пасажир сів · Почати поїздку</Text></TouchableOpacity>}
               {r.status==='in_trip' && <View style={{gap:6}}>
                 <Text style={{color:'#FFFFFF',fontSize:12}}>Тестова вартість, грн (введи вручну)</Text>
-                <TextInput value={testFare} onChangeText={setTestFare} keyboardType="decimal-pad" style={{color:'#FFFFFF',backgroundColor:'#0C2231',padding:8,borderRadius:7}}/>
-                <TouchableOpacity onPress={()=>changeTestTrip(r.id,'complete')} style={{padding:9,backgroundColor:'#32766E',borderRadius:7}}><Text style={{color:'#FFFFFF',fontWeight:'800'}}>Завершити · Розподілити суму</Text></TouchableOpacity>
+                <TextInput value={testFare} onChangeText={setTestFare} keyboardType="decimal-pad" style={{color:'#FFFFFF',backgroundColor:'#1d1d1d',padding:8,borderRadius:7}}/>
+                <TouchableOpacity onPress={()=>changeTestTrip(r.id,'complete')} style={{padding:9,backgroundColor:'#616161',borderRadius:7}}><Text style={{color:'#FFFFFF',fontWeight:'800'}}>Завершити · Розподілити суму</Text></TouchableOpacity>
               </View>}
               {r.status==='accepted' && r.acceptedAt && Date.now()-new Date(r.acceptedAt).getTime()<10000 && <TouchableOpacity onPress={()=>releaseTestRequest(r.id)} style={{padding:8,backgroundColor:'#75513C',borderRadius:7}}><Text style={{color:'#FFFFFF',fontWeight:'800'}}>Скасувати без штрафу (10 с)</Text></TouchableOpacity>}
             </View>)}
@@ -636,29 +643,29 @@ export default function App() {
                 {!!adminDeleteError && <Text style={{color:'#FF9292',fontWeight:'700'}}>{adminDeleteError}</Text>}
                 <DriverOfferList key="admin-seed" adminTools liveRequests={[]} onRefresh={()=>refreshTestRequests(true)} design={design} view="list" selectedOffer={null} onSelectOffer={()=>{}} onBack={()=>{}}/>
                 <Text style={{color:'#49E5A2',fontWeight:'900',fontSize:16}}>Маршрутів: {adminRows.length}</Text>
-                <View style={{flexDirection:'row',gap:8}}>{[false,true].map(v=><TouchableOpacity key={String(v)} onPress={()=>setAdminArchive(v)} style={{flex:1,padding:10,backgroundColor:adminArchive===v?'#17694F':'#243D49',borderRadius:8}}><Text style={{color:'#FFFFFF',textAlign:'center'}}>{v?'Закриті':'Активні'}</Text></TouchableOpacity>)}</View>
-                {adminRows.length===0?<View style={styles.emptyCard}><Text style={styles.emptyTitle}>Заявок поки немає</Text><Text style={styles.emptyText}>Створи маршрут у режимі пасажира.</Text></View>:<ScrollView horizontal><View style={{minWidth:680}}><View style={{flexDirection:'row',backgroundColor:'#344454',padding:6}}>{['ID','Посадка','Висадка','Час','Статус',''].map((v,i)=><Text key={i} style={{color:'#FFFFFF',width:[75,190,190,95,95,35][i],fontSize:12,fontWeight:'700'}}>{v}</Text>)}</View>{adminRows.map(r=><View key={r.id} style={{flexDirection:'row',padding:6,borderBottomWidth:1,borderColor:'#344454',alignItems:'center'}}>{[r.id.slice(0,8),r.origin,r.destination,new Date(r.departureStart).toLocaleTimeString('uk-UA'),r.status].map((v,i)=><Text key={i} style={{color:'#E2E8F0',width:[75,190,190,95,95][i],fontSize:12}}>{v}</Text>)}{!adminArchive&&<TouchableOpacity onPress={()=>adminDelete([r.id])}><Text style={{color:'#FF9EAD',fontSize:17}}>×</Text></TouchableOpacity>}</View>)}</View></ScrollView>}
+                <View style={{flexDirection:'row',gap:8}}>{[false,true].map(v=><TouchableOpacity key={String(v)} onPress={()=>setAdminArchive(v)} style={{flex:1,padding:10,backgroundColor:adminArchive===v?'#BFC1C4':'#393B3E',borderRadius:8}}><Text style={{color:'#FFFFFF',textAlign:'center'}}>{v?'Закриті':'Активні'}</Text></TouchableOpacity>)}</View>
+                {adminRows.length===0?<View style={styles.emptyCard}><Text style={styles.emptyTitle}>Заявок поки немає</Text><Text style={styles.emptyText}>Створи маршрут у режимі пасажира.</Text></View>:<ScrollView horizontal><View style={{minWidth:680}}><View style={{flexDirection:'row',backgroundColor:'#414141',padding:6}}>{['ID','Посадка','Висадка','Час','Статус',''].map((v,i)=><Text key={i} style={{color:'#FFFFFF',width:[75,190,190,95,95,35][i],fontSize:12,fontWeight:'700'}}>{v}</Text>)}</View>{adminRows.map(r=><View key={r.id} style={{flexDirection:'row',padding:6,borderBottomWidth:1,borderColor:'#344454',alignItems:'center'}}>{[r.id.slice(0,8),r.origin,r.destination,new Date(r.departureStart).toLocaleTimeString('uk-UA'),r.status].map((v,i)=><Text key={i} style={{color:'#E2E8F0',width:[75,190,190,95,95][i],fontSize:12}}>{v}</Text>)}{!adminArchive&&<TouchableOpacity onPress={()=>adminDelete([r.id])}><Text style={{color:'#FF9EAD',fontSize:17}}>×</Text></TouchableOpacity>}</View>)}</View></ScrollView>}
                 {!adminArchive && adminRows.length>0 && <TouchableOpacity style={styles.cancelRequestButton} onPress={()=>adminDelete(adminRows.map(r=>r.id))}><Text style={styles.cancelRequestText}>Видалити всі активні заявки</Text></TouchableOpacity>}
                 <TouchableOpacity style={styles.secondaryButton} onPress={()=>refreshTestRequests(true)}><Text style={styles.secondaryButtonText}>Оновити зараз</Text></TouchableOpacity>
               </>}
               {adminSection==='status' && <>
                 <Text style={styles.pageSubtitle}>Поточні стани, які реально повертає тестовий API</Text>
-                <View style={{padding:15,borderRadius:12,backgroundColor:'#22364A',gap:9}}>
+                <View style={{padding:15,borderRadius:12,backgroundColor:'#323232',gap:9}}>
                   <Text style={{color:'#FFFFFF',fontWeight:'800'}}>Заявки у пошуку: {testRequests.filter(x=>x.status==='searching').length}</Text>
                   <Text style={{color:'#FFFFFF',fontWeight:'800'}}>Готовність тестової бази</Text>
                   <Text style={{color:testReadiness?.ready?'#72C9BC':'#D3B5A2',fontWeight:'800'}}>{testReadiness ? (testReadiness.ready?'✓ Міграції застосовано':'⚠ Не всі міграції застосовано') : 'Не перевірено'}</Text>
                   {testReadiness?.missing.map(v=><Text key={v} style={{color:'#D3B5A2',fontSize:12}}>Бракує: {v}</Text>)}
                   {!!readinessError && <Text style={{color:'#D3B5A2',fontSize:12}}>API: {readinessError}</Text>}
-                  <TouchableOpacity onPress={refreshReadiness} style={{padding:8,backgroundColor:'#20475B',borderRadius:8,alignSelf:'flex-start'}}><Text style={{color:'#FFFFFF'}}>Перевірити зараз</Text></TouchableOpacity>
+                  <TouchableOpacity onPress={refreshReadiness} style={{padding:8,backgroundColor:'#3e3e3e',borderRadius:8,alignSelf:'flex-start'}}><Text style={{color:'#FFFFFF'}}>Перевірити зараз</Text></TouchableOpacity>
                   <Text style={{color:'#A8C0CF',fontSize:12}}>Перевірка міграцій не замінює наскрізний тест платежів. GPS і резервування маршрутів ще не підключені.</Text>
                 </View>
               </>}
               {adminSection==='finance' && <View style={{gap:9}}>
                 <Text style={{color:'#FFFFFF',fontWeight:'900',fontSize:17}}>Віртуальний фінансовий журнал</Text>
                 <Text style={{color:'#B3C8D5',fontSize:12}}>Тільки тестові кошти · Комісія 10% · Суми у гривнях</Text>
-                <TouchableOpacity onPress={refreshFinance} style={{padding:9,backgroundColor:'#20475B',borderRadius:9,alignSelf:'flex-start'}}><Text style={{color:'#FFFFFF',fontWeight:'800'}}>Оновити журнал</Text></TouchableOpacity>
+                <TouchableOpacity onPress={refreshFinance} style={{padding:9,backgroundColor:'#3e3e3e',borderRadius:9,alignSelf:'flex-start'}}><Text style={{color:'#FFFFFF',fontWeight:'800'}}>Оновити журнал</Text></TouchableOpacity>
                 {!!financeError && <Text style={{color:'#F2B3A5'}}>{financeError}</Text>}
-                {financeJournal && <View style={{padding:12,backgroundColor:'#142F3F',borderRadius:10,gap:6}}>
+                {financeJournal && <View style={{padding:12,backgroundColor:'#292929',borderRadius:10,gap:6}}>
                   <Text style={{color:'#FFFFFF',fontWeight:'800'}}>Залишки за типами рахунків</Text>
                   {financeJournal.balances.map(b=><Text key={b.kind} style={{color:'#BDE3D5'}}>{b.kind}: {(Number(b.balance)/100).toFixed(2)} грн</Text>)}
                   <Text style={{color:'#FFFFFF',fontWeight:'800'}}>Операцій: {financeJournal.transactions.length} (останні 100)</Text>
@@ -666,7 +673,7 @@ export default function App() {
                 {financeJournal?.transactions.map(t=>{
                   const balanced=Number(t.journalNetMinor)===0;
                   const fare=Number(t.amountMinor)/100;
-                  return <View key={t.id} style={{padding:12,backgroundColor:'#22364A',borderRadius:10,gap:5,borderLeftWidth:3,borderLeftColor:balanced?'#45D69C':'#F18B76'}}>
+                  return <View key={t.id} style={{padding:12,backgroundColor:'#323232',borderRadius:10,gap:5,borderLeftWidth:3,borderLeftColor:balanced?'#45D69C':'#F18B76'}}>
                     <Text style={{color:'#FFFFFF',fontWeight:'900'}}>{t.kind==='topup'?'Поповнення':'Розрахунок поїздки'} · {fare.toFixed(2)} грн</Text>
                     <Text style={{color:'#A8C0CF',fontSize:11}}>{new Date(t.createdAt).toLocaleString('uk-UA')} · {t.requestId ? 'Заявка '+t.requestId.slice(0,8) : 'Без заявки'} · {t.entryCount} проводки</Text>
                     <Text style={{color:'#D3E4ED',fontSize:12}}>Пасажири: {(Number(t.passengerDeltaMinor)/100).toFixed(2)} · Водії: {(Number(t.driverDeltaMinor)/100).toFixed(2)} · Платформа: {(Number(t.platformDeltaMinor)/100).toFixed(2)}</Text>
@@ -676,7 +683,7 @@ export default function App() {
                 })}
                 {financeJournal?.transactions.length===0 && <Text style={{color:'#A8C0CF'}}>Поки немає тестових фінансових операцій.</Text>}
               </View>}
-              {adminSection==='logs' && <View style={{padding:15,borderRadius:12,backgroundColor:'#22364A',gap:9}}>
+              {adminSection==='logs' && <View style={{padding:15,borderRadius:12,backgroundColor:'#323232',gap:9}}>
                 <Text style={{color:'#FFFFFF',fontWeight:'800'}}>Журнал подій</Text>
                 <Text style={{color:'#A8C0CF',fontSize:12}}>Серверний журнал ще не підключено. Тут будуть події створення й скасування заявки, резервування маршрутів, прийняття, прибуття, очікування, неявки, компенсацій, втрати зв’язку та помилок.</Text>
                 <Text style={{color:'#EFCB81',fontSize:11}}>Не показуємо вигадані записи: журнал з’явиться після підключення API подій.</Text>
@@ -714,8 +721,8 @@ export default function App() {
 
         </ScrollView>}
 
-        {!menuOpen && tab==='home' && mode==='passenger' && <View style={{flexDirection:'row',gap:7,paddingHorizontal:9,paddingBottom:7}}><TouchableOpacity style={[styles.primaryButton,{flex:1,marginTop:0,backgroundColor:'#47B69F'}]} disabled={savingRequest||distanceKm===null||routeBusy} onPress={createTestRequest}><Text style={[styles.primaryButtonText,{color:'#061C13'}]}>{savingRequest?'Зберігаємо…':'Замовити'}</Text></TouchableOpacity><TouchableOpacity onPress={()=>setUrgency(v=>v==='now'?'flex':'now')} style={{width:50,alignItems:'center',justifyContent:'center',backgroundColor:urgency==='now'?'#47B69F':'#243D49',borderRadius:10}}><Text style={{color:'#FFFFFF',fontSize:25}}>◷</Text></TouchableOpacity></View>}
-        {!menuOpen && tab === 'home' && mode === 'driver' && <View style={{flexDirection:'row',marginHorizontal:7,marginBottom:5,padding:2,gap:3,backgroundColor:'#0E1A27',borderRadius:13,borderWidth:1,borderColor:'#273A4B'}}>
+        {!menuOpen && tab==='home' && mode==='passenger' && <View style={{flexDirection:'row',gap:7,paddingHorizontal:9,paddingBottom:7}}><TouchableOpacity style={[styles.primaryButton,{flex:1,marginTop:0,backgroundColor:'#BFC1C4'}]} disabled={savingRequest||distanceKm===null||routeBusy} onPress={createTestRequest}><Text style={[styles.primaryButtonText,{color:'#202124'}]}>{savingRequest?'Зберігаємо…':'Замовити'}</Text></TouchableOpacity><TouchableOpacity onPress={()=>setUrgency(v=>v==='now'?'flex':'now')} style={{width:50,alignItems:'center',justifyContent:'center',backgroundColor:urgency==='now'?'#BFC1C4':'#393B3E',borderRadius:10}}><Text style={{color:'#FFFFFF',fontSize:25}}>◷</Text></TouchableOpacity></View>}
+        {!menuOpen && tab === 'home' && mode === 'driver' && <View style={{flexDirection:'row',marginHorizontal:7,marginBottom:5,padding:2,gap:3,backgroundColor:'#181818',borderRadius:13,borderWidth:1,borderColor:'#273A4B'}}>
           {([['list','Список'],['map','Карта'],['offer','Заявка']] as const).map(([key,label])=>(
             <TouchableOpacity key={key} onPress={()=>{setDriverView(key);if(key!=='offer')setDriverOffer(null);}} style={{flex:1,flexDirection:'row',alignItems:'center',justifyContent:'center',gap:6,paddingVertical:4,borderRadius:10,backgroundColor:driverView===key?'#D1D5DB':'transparent',borderWidth:1,borderColor:driverView===key?'#E5E7EB':'transparent'}}>
               <NavGraphic kind={key} active={driverView===key} design={design} />
@@ -878,24 +885,24 @@ function MapPointPicker({ initial, onConfirm, onCancel }: { initial: AddressSugg
   const confirm = async () => {
     setBusy(true);
     const {lat,lon} = point.current;
-    let district=''; let label = 'Точка на мапі (' + lat.toFixed(5) + ', ' + lon.toFixed(5) + ')';
+    let district=''; let label = 'Адресу не визначено';
     try {
       const response = await fetch('https://nominatim.openstreetmap.org/reverse?format=jsonv2&accept-language=uk&lat='+lat+'&lon='+lon);
       if (response.ok) { const result=await response.json(); const formatted=reverseLabel(result,label);label=formatted.label;district=formatted.district; }
     } catch {}
     onConfirm({label,district,lat,lon,source:'map'});setBusy(false);
   };
-  return <View style={{ backgroundColor:'#122332',padding:10,borderRadius:14,gap:9 }}>
+  return <View style={{ backgroundColor:'#202020',padding:10,borderRadius:14,gap:9 }}>
     <Text style={{color:'#FFFFFF',fontWeight:'900',fontSize:16}}>Обрати точку на мапі</Text>
     {Platform.OS === 'web' ? <View style={{height:340,borderRadius:10,overflow:'hidden'}}><iframe ref={frame} src="/Routeshare/pick-point.html" onLoad={() => frame.current?.contentWindow?.postMessage({type:'routeshare-map-center',lat:point.current.lat,lon:point.current.lon},'*')} style={{width:'100%',height:'100%',border:0}} title="Вибір точки на мапі" /></View> : <Text style={{color:'#FFFFFF'}}>Вибір точки на мапі доступний у вебверсії.</Text>}
     <View style={{flexDirection:'row',gap:8}}>
-      <TouchableOpacity onPress={onCancel} style={{flex:1,padding:12,backgroundColor:'#35495B',borderRadius:9,alignItems:'center'}}><Text style={{color:'#FFFFFF'}}>Скасувати</Text></TouchableOpacity>
-      <TouchableOpacity onPress={confirm} disabled={busy || Platform.OS !== 'web'} style={{flex:1,padding:12,backgroundColor:'#00C86A',borderRadius:9,alignItems:'center'}}><Text style={{color:'#082A20',fontWeight:'900'}}>{busy?'Визначаємо адресу…':'Підтвердити точку'}</Text></TouchableOpacity>
+      <TouchableOpacity onPress={onCancel} style={{flex:1,padding:12,backgroundColor:'#454545',borderRadius:9,alignItems:'center'}}><Text style={{color:'#FFFFFF'}}>Скасувати</Text></TouchableOpacity>
+      <TouchableOpacity onPress={confirm} disabled={busy || Platform.OS !== 'web'} style={{flex:1,padding:12,backgroundColor:'#BFC1C4',borderRadius:9,alignItems:'center'}}><Text style={{color:'#202124',fontWeight:'900'}}>{busy?'Визначаємо адресу…':'Підтвердити точку'}</Text></TouchableOpacity>
     </View>
   </View>;
 }
-function DriverAddressPicker({ label, value, onValue, onPoint, suggestions, onSelect, error }: {
-  label: string; value: string; onValue: (v: string) => void; onPoint: (p: AddressSuggestion | null) => void;
+function DriverAddressPicker({ label, value, district, onValue, onPoint, suggestions, onSelect, error }: {
+  label: string; value: string; district?:string; onValue: (v: string) => void; onPoint: (p: AddressSuggestion | null) => void;
   suggestions: AddressSuggestion[]; onSelect: (p: AddressSuggestion) => void; error: (message: string) => void;
 }) {
   const [house,setHouse]=useState('');
@@ -922,12 +929,13 @@ function DriverAddressPicker({ label, value, onValue, onPoint, suggestions, onSe
   };
   return <View style={{gap:6}}>
     <Text style={{color:'#9AB7C5',fontSize:12}}>{label}</Text>
-    <View style={{flexDirection:'row',gap:5,alignItems:'center',backgroundColor:'#253F52',borderRadius:9}}>
+    <View style={{flexDirection:'row',gap:5,alignItems:'center',backgroundColor:'#393939',borderRadius:9}}>
       <TextInput value={value} onChangeText={v=>{onValue(v);onPoint(null);setStreet('');setHouse('');}} placeholder="Вулиця" placeholderTextColor="#8295A5" style={{flex:1,minWidth:0,color:'#FFFFFF',padding:11,fontSize:15}}/>
       {!!street&&<TextInput autoFocus value={house} onChangeText={setHouse} onSubmitEditing={confirm} placeholder="№ буд." keyboardType="default" placeholderTextColor="#8295A5" style={{width:83,borderLeftWidth:1,borderLeftColor:'#526777',color:'#FFFFFF',paddingVertical:11,paddingHorizontal:6,fontSize:15}}/>}
       {!!street&&<TouchableOpacity onPress={confirm} disabled={busy} style={{padding:8}}><Text style={{color:'#52C7AF',fontWeight:'900',fontSize:17}}>✓</Text></TouchableOpacity>}
       {!!value&&<TouchableOpacity onPress={()=>{onValue('');onPoint(null);setStreet('');setHouse('');}} style={{padding:8}}><Text style={{color:'#FFFFFF',fontSize:21}}>×</Text></TouchableOpacity>}
     </View>
+    {!!district&&<Text numberOfLines={1} style={{fontSize:10,color:"#A3A3A3",lineHeight:12}}>{district}</Text>}
     <TouchableOpacity onPress={()=>setShowMap(v=>!v)} style={{paddingVertical:7}}><Text style={{color:'#38DCA4',fontWeight:'800'}}>◎ Обрати на мапі</Text></TouchableOpacity>
     {showMap&&<MapPointPicker initial={null} onCancel={()=>setShowMap(false)} onConfirm={p=>{onSelect(p);setStreet('');setHouse('');setShowMap(false);}}/>}
     {!street&&suggestions.slice(0,8).map((item,i)=><TouchableOpacity key={i} onPress={()=>choose(item)} style={{padding:10,borderBottomColor:'#344857',borderBottomWidth:1}}><Text style={{color:'#48DCA4',fontSize:14}}>{item.label}</Text></TouchableOpacity>)}
@@ -939,7 +947,7 @@ function RadiusSlider({value,onChange,max=15}:{value:number;onChange:(v:number)=
   const position=(x:number)=>onChange(Math.max(0.5,Math.min(max,Math.round((x/Math.max(1,width))*max*2)/2)));
   return <View style={{paddingVertical:14}}>
     <View onLayout={e=>setWidth(e.nativeEvent.layout.width)} onStartShouldSetResponder={()=>true} onMoveShouldSetResponder={()=>true} onResponderGrant={e=>position(e.nativeEvent.locationX)} onResponderMove={e=>position(e.nativeEvent.locationX)} style={{height:34,justifyContent:'center'}}>
-      <View pointerEvents="none" style={{height:7,backgroundColor:'#2C4654',borderRadius:5,overflow:'hidden'}}><View style={{width:width*value/max,height:7,backgroundColor:'#BFC8D2'}}/></View>
+      <View pointerEvents="none" style={{height:7,backgroundColor:'#404040',borderRadius:5,overflow:'hidden'}}><View style={{width:width*value/max,height:7,backgroundColor:'#c6c6c6'}}/></View>
       <View pointerEvents="none" style={{position:'absolute',left:width*value/max,marginLeft:-12,width:24,height:24,borderRadius:12,backgroundColor:'#E6FFF2',borderWidth:5,borderColor:'#AAB5C2',shadowColor:'#000000',shadowOpacity:.6,shadowRadius:6}}/>
     </View>
     <View style={{flexDirection:'row',justifyContent:'space-between'}}><Text style={{color:'#8499A8'}}>0,5 км</Text><Text style={{color:'#8499A8'}}>{max} км · крок 0,5</Text></View>
@@ -1075,7 +1083,7 @@ function DriverOfferList({ liveRequests, onRefresh, design, view, selectedOffer,
   const requestGps = () => {
     if (Platform.OS !== 'web' || typeof navigator === 'undefined' || !navigator.geolocation) { setGpsMessage('Геолокація недоступна'); return; }
     setGpsMessage('Визначаємо місце…');
-    navigator.geolocation.getCurrentPosition(p => { setGps({ lat: p.coords.latitude, lon: p.coords.longitude }); setGpsMessage('GPS: ' + p.coords.latitude.toFixed(5) + ', ' + p.coords.longitude.toFixed(5)); }, e => setGpsMessage('GPS: ' + e.message), { enableHighAccuracy: true, timeout: 12000, maximumAge: 10000 });
+    navigator.geolocation.getCurrentPosition(async p => { const point=await readablePoint(p.coords.latitude,p.coords.longitude,'gps');setGps(point);setStartPoint(point);setManualStart(point.label);setGpsMessage(point.label); }, e => setGpsMessage('GPS: ' + e.message), { enableHighAccuracy: true, timeout: 12000, maximumAge: 10000 });
   };
   const savedDriverRoute=()=>{
     if(Platform.OS!=='web'||typeof window==='undefined')return {} as {start?:AddressSuggestion;end?:AddressSuggestion};
@@ -1252,18 +1260,18 @@ function DriverOfferList({ liveRequests, onRefresh, design, view, selectedOffer,
   if(adminTools) return <View style={{gap:6}}><TouchableOpacity disabled={!driverStart||!destinationPoint||seedBusy} onPress={seedNearbyRequests} style={driverStyles.filter}><Text style={driverStyles.filterValue}>{seedBusy?'Створюємо…':'Створити 3 тестові маршрути'}</Text></TouchableOpacity><Text style={{color:'#AFC8D6',fontSize:11}}>{seedMessage||(!driverStart||!destinationPoint?'Спочатку вкажи початок і фінал водія':'За збереженим маршрутом водія')}</Text></View>;
   if (view === 'offer') return selectedOffer ? <DriverOfferDetail design={design} offer={selectedOffer} increase={increase} setIncrease={setIncrease} onBack={onBack} driverStart={driverStart} driverEnd={destinationPoint} /> : <View style={driverStyles.wrap}><Text style={driverStyles.empty}>Заявку ще не вибрано. Відкрий «Список» і натисни на потрібну комбінацію.</Text></View>;
   const filterMapRoutes:MapRoute[]=[...(driverStart?[{stops:[toMapPoint(driverStart)],kind:'driver' as const,color:'#526D85',radiusKm:[pickupLimit],pointsOnly:true}]:[]),...(destinationPoint?[{stops:[toMapPoint(destinationPoint)],kind:'driver' as const,color:'#9B6571',radiusKm:[finalLimit],pointsOnly:true}]:[])];
-  const fixFilterPoint=(lat:number,lon:number)=>{
-    const p:AddressSuggestion={lat,lon,label:'GPS '+lat.toFixed(5)+', '+lon.toFixed(5),source:'map'};
+  const fixFilterPoint=async(lat:number,lon:number)=>{
+    const p=await readablePoint(lat,lon,'map');
     if(filterScreen==='pickup'){setStartPoint(p);setManualStart(p.label);setManualSuggestions([]);}
     else {setDestinationPoint(p);setDestination(p.label);setDestinationSuggestions([]);}
   };
-  if(filterScreen && view===filterOwner) return <View style={{backgroundColor:'#152231',padding:6,gap:4}}>
+  if(filterScreen && view===filterOwner) return <View style={{backgroundColor:'#202020',padding:6,gap:4}}>
     <View style={{flexDirection:'row',alignItems:'flex-start',gap:6}}>
-      <View style={{flex:1}}><DriverAddressPicker label="Посадка" value={manualStart} onValue={setManualStart} onPoint={setStartPoint} suggestions={manualSuggestions} onSelect={p=>{setStartPoint(p);setManualStart(p.label);setManualSuggestions([]);}} error={setDriverRouteError}/></View>
+      <View style={{flex:1}}><DriverAddressPicker district={startPoint?.district} label="Посадка" value={manualStart} onValue={setManualStart} onPoint={setStartPoint} suggestions={manualSuggestions} onSelect={p=>{setStartPoint(p);setManualStart(p.label);setManualSuggestions([]);}} error={setDriverRouteError}/></View>
       <TouchableOpacity onPress={()=>setFilterScreen('pickup')} style={{padding:10,borderRadius:8,backgroundColor:filterScreen==='pickup'?'#D1D5DB':'#263747'}}><Text style={{color:filterScreen==='pickup'?'#172331':'#FFFFFF'}}>{pickupLimit.toFixed(1)} км</Text></TouchableOpacity>
     </View>
     <View style={{flexDirection:'row',alignItems:'flex-start',gap:6}}>
-      <View style={{flex:1}}><DriverAddressPicker label="Кінцева адреса" value={destination} onValue={setDestination} onPoint={setDestinationPoint} suggestions={destinationSuggestions} onSelect={p=>{setDestinationPoint(p);setDestination(p.label);setDestinationSuggestions([]);}} error={setDriverRouteError}/></View>
+      <View style={{flex:1}}><DriverAddressPicker district={destinationPoint?.district} label="Кінцева адреса" value={destination} onValue={setDestination} onPoint={setDestinationPoint} suggestions={destinationSuggestions} onSelect={p=>{setDestinationPoint(p);setDestination(p.label);setDestinationSuggestions([]);}} error={setDriverRouteError}/></View>
       <TouchableOpacity onPress={()=>setFilterScreen('final')} style={{padding:10,borderRadius:8,backgroundColor:filterScreen==='final'?'#D1D5DB':'#263747'}}><Text style={{color:filterScreen==='final'?'#172331':'#FFFFFF'}}>{finalLimit.toFixed(1)} км</Text></TouchableOpacity>
     </View>
     <TouchableOpacity onPress={()=>{setStartPoint(null);setManualStart('');requestGps();setFilterScreen('pickup');}}><Text style={{color:'#CBD5E1',fontSize:12}}>⌖ Моє місцеположення</Text></TouchableOpacity>
@@ -1274,7 +1282,7 @@ function DriverOfferList({ liveRequests, onRefresh, design, view, selectedOffer,
   </View>;
   return (
     <View style={[driverStyles.wrap, design === 'new' && { backgroundColor: '#E9F0F6', padding: 8, borderRadius: 14 }]}>
-      <TouchableOpacity accessibilityRole="switch" accessibilityState={{checked:online}} onPress={()=>{const next=!online;setOnline(next);if(Platform.OS==='web'&&typeof window!=='undefined')window.localStorage.setItem('routeshare.driver-filter.online',JSON.stringify(next));}} style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between',backgroundColor:'#162A38',borderRadius:10,paddingHorizontal:12,paddingVertical:9,marginBottom:7,borderWidth:1,borderColor:online?'#1D9B70':'#566373'}}>
+      <TouchableOpacity accessibilityRole="switch" accessibilityState={{checked:online}} onPress={()=>{const next=!online;setOnline(next);if(Platform.OS==='web'&&typeof window!=='undefined')window.localStorage.setItem('routeshare.driver-filter.online',JSON.stringify(next));}} style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between',backgroundColor:'#262626',borderRadius:10,paddingHorizontal:12,paddingVertical:9,marginBottom:7,borderWidth:1,borderColor:online?'#1D9B70':'#566373'}}>
         <Text style={{color:'#FFFFFF',fontWeight:'800',fontSize:14}}>Пошук пасажирів</Text>
         <Text style={{color:online?'#42E5A3':'#AAB4BF',fontWeight:'900',fontSize:14}}>{online?'● ONLINE':'○ OFFLINE'}</Text>
       </TouchableOpacity>
@@ -1289,8 +1297,8 @@ function DriverOfferList({ liveRequests, onRefresh, design, view, selectedOffer,
       {view === 'list' && <View style={driverStyles.sortRow}>
         <Text style={[driverStyles.count, design === 'new' && { color: '#27495E' }]}>Заявки ({offers.length})</Text>
         <Text style={[driverStyles.sortLabel, design === 'new' && { color: '#476175' }]}>Сортування:</Text>
-        <TouchableOpacity onPress={() => setSortBy('km')} style={[driverStyles.sortChip, sortBy === 'km' && driverStyles.sortActive, design === 'new' && { backgroundColor: '#28485D', borderRadius: 15 }]}><Text style={driverStyles.sortText}>₴/км</Text></TouchableOpacity>
-        <TouchableOpacity onPress={() => setSortBy('hour')} style={[driverStyles.sortChip, sortBy === 'hour' && driverStyles.sortActive, design === 'new' && { backgroundColor: '#28485D', borderRadius: 15 }]}><Text style={driverStyles.sortText}>₴/год</Text></TouchableOpacity>
+        <TouchableOpacity onPress={() => setSortBy('km')} style={[driverStyles.sortChip, sortBy === 'km' && driverStyles.sortActive, design === 'new' && { backgroundColor: '#414141', borderRadius: 15 }]}><Text style={driverStyles.sortText}>₴/км</Text></TouchableOpacity>
+        <TouchableOpacity onPress={() => setSortBy('hour')} style={[driverStyles.sortChip, sortBy === 'hour' && driverStyles.sortActive, design === 'new' && { backgroundColor: '#414141', borderRadius: 15 }]}><Text style={driverStyles.sortText}>₴/год</Text></TouchableOpacity>
       </View>}
       {view === 'list' && <Text style={{ color: design === 'new' ? '#526D7D' : '#9DB2C2', fontSize: 11, marginBottom: 5 }}>{matchingState}{comboStatus ? ' · '+comboStatus : ''}</Text>}
       {view === 'list' && offers.length === 0 && <Text style={driverStyles.empty}>{online?'Немає варіантів для цих фільтрів.':'Пошук вимкнено. Поточна поїздка не скасовується.'}</Text>}
@@ -1361,7 +1369,7 @@ function RouteMapPreview({ detail, routes, onLongPress, compact=false }: { compa
   },[onLongPress]);
 
   if (Platform.OS !== 'web') return <View style={detailStyles.mapPlaceholder}><Text style={detailStyles.mapText}>Веб-карта доступна у браузері.</Text></View>;
-  return <View style={{ height: compact ? Math.max(120,typeof window!=='undefined'?window.innerHeight-460:240) : onLongPress ? Math.max(150,typeof window !== 'undefined' ? window.innerHeight-300 : 350) : detail ? 350 : Math.max(350, Platform.OS === 'web' && typeof window !== 'undefined' ? Math.min(window.innerWidth - 28, 650) : 350), borderRadius: 9, overflow: 'hidden', borderWidth: 1, borderColor: '#526373' }}>
+  return <View style={{ height: compact ? Math.max(120,typeof window!=='undefined'?window.innerHeight-265:240) : onLongPress ? Math.max(150,typeof window !== 'undefined' ? window.innerHeight-300 : 350) : detail ? 350 : Math.max(350, Platform.OS === 'web' && typeof window !== 'undefined' ? Math.min(window.innerWidth - 28, 650) : 350), borderRadius: 9, overflow: 'hidden', borderWidth: 1, borderColor: '#526373' }}>
     {React.createElement('iframe', {
       ref: frame, src: './route-map.html?v=13'+(onLongPress?'&quiet=1':''), onLoad: sendRoutes, title: 'Карта маршрутів RouteShare',
       style: { width: '100%', height: '100%', border: 0 },
@@ -1390,14 +1398,14 @@ function DriverOfferDetail({ design, offer, increase, setIncrease, onBack, drive
   const displayMinutes=roadEstimate?.minutes??offer.minutes;
   return (
     <View style={[detailStyles.wrap, design === 'new' && { backgroundColor: '#E9F0F6', padding: 10, borderRadius: 16 }]}>
-      <View style={[detailStyles.head, design === 'new' && { backgroundColor: '#28485D', borderRadius: 15, padding: 10 }]}>
+      <View style={[detailStyles.head, design === 'new' && { backgroundColor: '#414141', borderRadius: 15, padding: 10 }]}>
         <Text style={detailStyles.title}>Заявка {offer.live ? '' : '· демо'}</Text>
         <Text style={detailStyles.amount}>₴{updated}</Text>
         <Text style={detailStyles.stat}><Text style={detailStyles.km}>{(updated / displayKm).toFixed(1)}</Text> ₴/км</Text>
         <Text style={detailStyles.stat}>{roadEstimate?displayKm.toFixed(1)+' км · '+displayMinutes+' хв (без пробок)':'Час орієнтовний'} </Text>
         <Text style={detailStyles.stat}><Text style={detailStyles.hour}>{Math.round(updated / displayMinutes * 60)}</Text> ₴/год</Text>
       </View>
-      <View style={[detailStyles.frame, { borderColor: offer.color }, design === 'new' && { backgroundColor: '#28485D', borderRadius: 20, borderWidth: 2 }]}>
+      <View style={[detailStyles.frame, { borderColor: offer.color }, design === 'new' && { backgroundColor: '#414141', borderRadius: 20, borderWidth: 2 }]}>
         <Text style={detailStyles.segment}>┄ {offer.pickupKm.toFixed(1)} км → Перша посадка</Text>
         {offer.passengers.map((p, index) => (
           <View key={p.name} style={detailStyles.passenger}>
@@ -1441,13 +1449,13 @@ const detailStyles = StyleSheet.create({
   personTop: { flexDirection: 'row', alignItems: 'center', gap: 4, flexWrap:'nowrap' }, name: { color: '#FFFFFF', fontSize: 12, flex: 1, fontWeight: '700' },
   rating: { color: '#B8C8D6', fontSize: 10, flexShrink:0 }, fare: { color: '#FFFFFF', fontSize: 12, fontWeight: '800', flexShrink:0 },
   address: { color: '#E1E9F2', fontSize: 11, marginLeft: 28 }, distance: { color: '#B5C6D8', fontSize: 10, textAlign: 'right', flexShrink:0 },
-  mapPlaceholder: { height: 165, backgroundColor: '#213449', borderWidth: 1, borderColor: '#34485C', borderRadius: 10, justifyContent: 'center', alignItems: 'center', padding: 18, gap: 9 },
+  mapPlaceholder: { height: 165, backgroundColor: '#313131', borderWidth: 1, borderColor: '#34485C', borderRadius: 10, justifyContent: 'center', alignItems: 'center', padding: 18, gap: 9 },
   mapTitle: { color: '#FFFFFF', fontSize: 14, fontWeight: '800' }, mapText: { color: '#AFC0D1', fontSize: 11, textAlign: 'center' },
   priceRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 5, alignItems: 'center' }, priceLabel: { color: '#FFFFFF', fontSize: 11, width: '100%' },
   priceChip: { paddingVertical: 4, paddingHorizontal: 8, borderWidth: 1, borderColor: '#506073', borderRadius: 7 },
-  priceActive: { borderColor: '#5BBEAA', backgroundColor: '#16412C' }, priceText: { color: '#FFFFFF', fontSize: 11 },
+  priceActive: { borderColor: '#5BBEAA', backgroundColor: '#323232' }, priceText: { color: '#FFFFFF', fontSize: 11 },
   actions: { flexDirection: 'row', gap: 10 }, back: { flex: 1, padding: 8, alignItems: 'center', borderWidth: 1, borderColor: '#67798A', borderRadius: 8 },
-  accept: { flex: 1, padding: 8, alignItems: 'center', backgroundColor: '#368D82', borderRadius: 8 },
+  accept: { flex: 1, padding: 8, alignItems: 'center', backgroundColor: '#727272', borderRadius: 8 },
   actionText: { color: '#FFFFFF', fontSize: 13, fontWeight: '800' }, warning: { color: '#AFC0D1', fontSize: 10 },
 });
 
@@ -1472,7 +1480,7 @@ const driverStyles = StyleSheet.create({
   count: { color: driverTheme.text, fontSize: 14, fontWeight: '800', flex: 1 },
   sortLabel: { color: driverTheme.muted, fontSize: 10 },
   sortChip: { paddingHorizontal: 12, paddingVertical: 9, borderWidth: 1, borderColor: driverTheme.border, backgroundColor:driverTheme.raised, borderRadius: 12, minHeight: 38, justifyContent:'center' },
-  sortActive: { borderColor: driverTheme.accent, backgroundColor: '#285064' }, sortText: { color: driverTheme.text, fontSize: 11, fontWeight: '700' },
+  sortActive: { borderColor: driverTheme.accent, backgroundColor: '#464646' }, sortText: { color: driverTheme.text, fontSize: 11, fontWeight: '700' },
   offer: { backgroundColor: driverTheme.surface, borderWidth: 1, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 8, marginBottom: 6 },
   metrics: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6, marginBottom: 6, flexWrap: 'wrap' },
   total: { color: driverTheme.text, fontSize: 24, fontWeight: '800' }, gps: { color: '#75C9B2', fontSize: 11, fontWeight: '700' },
@@ -1481,14 +1489,14 @@ const driverStyles = StyleSheet.create({
   tripInfo: { flexDirection: 'row', justifyContent: 'flex-end', gap: 14, marginBottom: 4 },
   tripInfoText: { color: driverTheme.muted, fontSize: 11 },
   person: { borderTopWidth: 1, borderTopColor: driverTheme.divider, flexDirection: 'row', alignItems: 'center', minHeight: 42, gap: 6 },
-  personAvatar: { width: 23, height: 23, borderRadius: 12, backgroundColor: '#32485D', alignItems: 'center', justifyContent: 'center' },
+  personAvatar: { width: 23, height: 23, borderRadius: 12, backgroundColor: '#444444', alignItems: 'center', justifyContent: 'center' },
   personAvatarText: { color: driverTheme.text, fontSize: 10, fontWeight: '700' }, personName: { flex: 1, minWidth: 0, flexShrink: 1, color: driverTheme.text, fontSize: 14, fontWeight:'600' },
   acceptance: { color: driverTheme.positive, fontSize: 14, fontWeight: '700', width: 36, textAlign: 'right' },
   noShow: { color: driverTheme.warning, fontSize: 13, fontWeight: '700', width: 27, textAlign: 'right' },
   personKm: { color: '#D5DEE8', fontSize: 13, width: 52, flexShrink: 0, textAlign: 'right' },
   personFare: { color: driverTheme.text, fontSize: 15, fontWeight: '800', width: 48, textAlign: 'right' },
   replace: { color: driverTheme.text, fontSize: 23, marginLeft: 3 }, empty: { color: driverTheme.muted, padding: 15 },
-  confirm: { backgroundColor: '#253346', borderRadius: 12, padding: 14, gap: 12 },
+  confirm: { backgroundColor: '#313131', borderRadius: 12, padding: 14, gap: 12 },
   confirmText: { color: driverTheme.text, fontSize: 13 }, confirmActions: { flexDirection: 'row', justifyContent: 'space-around' },
   confirmYes: { color: '#7CCDB9', fontWeight: '900' }, disclaimer: { color: '#8A9BAB', fontSize: 10, marginTop: 4 },
 });
@@ -1524,29 +1532,29 @@ function NavItem({ icon, label, active, onPress }: { icon: string; label: string
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: '#101A28' },
-  screen: { flex: 1, backgroundColor: '#101A28' },
+  safe: { flex: 1, backgroundColor: '#191919' },
+  screen: { flex: 1, backgroundColor: '#191919' },
   header: { paddingHorizontal: 12, paddingTop: 12, paddingBottom: 16, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   brand: { color: '#FFFFFF', fontSize: 17, fontWeight: '900', letterSpacing: 2 },
   brandAccent: { color: '#7CC8D6' },
   headerCaption: { color: '#718096', fontSize: 11, marginTop: 4, letterSpacing: 0.3 },
-  avatar: { width: 42, height: 42, borderRadius: 15, backgroundColor: '#1C3446', borderWidth: 1, borderColor: '#31536A', alignItems: 'center', justifyContent: 'center' },
+  avatar: { width: 42, height: 42, borderRadius: 15, backgroundColor: '#2f2f2f', borderWidth: 1, borderColor: '#31536A', alignItems: 'center', justifyContent: 'center' },
   avatarText: { color: '#7CC8D6', fontWeight: '800', fontSize: 17 },
-  modeSwitch: { marginHorizontal: 22, padding: 4, borderRadius: 14, backgroundColor: '#1E3044', flexDirection: 'row', marginBottom: 8 },
+  modeSwitch: { marginHorizontal: 22, padding: 4, borderRadius: 14, backgroundColor: '#2d2d2d', flexDirection: 'row', marginBottom: 8 },
   modeButton: { flex: 1, paddingVertical: 11, borderRadius: 11, alignItems: 'center' },
-  modeButtonActive: { backgroundColor: '#7CC8D6' },
+  modeButtonActive: { backgroundColor: '#b3b3b3' },
   modeText: { color: '#94A3B8', fontSize: 14, fontWeight: '700' },
   modeTextActive: { color: '#111F2D' },
-  content: { paddingHorizontal: 9, paddingTop: 10, paddingBottom: 26 },
-  hero: { backgroundColor: '#1E394E', borderRadius: 25, padding: 20, overflow: 'hidden', borderWidth: 1, borderColor: '#35566C' },
-  heroGlow: { position: 'absolute', width: 190, height: 190, borderRadius: 95, backgroundColor: '#1C796F', opacity: 0.28, right: -65, top: -80 },
+  content: { paddingHorizontal: 9, paddingTop: 4, paddingBottom: 4 },
+  hero: { backgroundColor: '#333333', borderRadius: 25, padding: 20, overflow: 'hidden', borderWidth: 1, borderColor: '#35566C' },
+  heroGlow: { position: 'absolute', width: 190, height: 190, borderRadius: 95, backgroundColor: '#5c5c5c', opacity: 0.28, right: -65, top: -80 },
   eyebrow: { color: '#86CCD5', fontSize: 9, fontWeight: '900', letterSpacing: 1.7 },
   heroTitle: { color: '#FFFFFF', fontSize: 30, lineHeight: 35, fontWeight: '900', marginTop: 10 },
   heroSubtitle: { color: '#B7CBD6', fontSize: 13, lineHeight: 19, marginTop: 9, marginBottom: 17, maxWidth: 285 },
   routeCard: { backgroundColor: '#F7FAFC', borderRadius: 18, padding: 15 },
   routeLine: { flexDirection: 'row', alignItems: 'center', minHeight: 53 },
-  dotStart: { width: 10, height: 10, borderRadius: 5, backgroundColor: '#55BFAE', marginHorizontal: 5 },
-  dotEnd: { width: 10, height: 10, borderRadius: 2, backgroundColor: '#5274E8', marginHorizontal: 5 },
+  dotStart: { width: 10, height: 10, borderRadius: 5, backgroundColor: '#9d9d9d', marginHorizontal: 5 },
+  dotEnd: { width: 10, height: 10, borderRadius: 2, backgroundColor: '#777777', marginHorizontal: 5 },
   routeInputWrap: { marginLeft: 12, flex: 1 },
   fieldLabel: { color: '#8392A5', fontSize: 9, fontWeight: '800', letterSpacing: 1.1 },
   routeInput: { color: '#12263A', fontSize: 16, fontWeight: '700', paddingVertical: 3 },
@@ -1557,10 +1565,10 @@ const styles = StyleSheet.create({
   dateRow: { borderTopWidth: 1, borderTopColor: '#E4EAF0', marginTop: 10, paddingTop: 12, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   dateOptions: { flexDirection: 'row', gap: 7 },
   dateChip: { borderRadius: 9, paddingHorizontal: 12, paddingVertical: 7, backgroundColor: '#EAF0F5' },
-  dateChipActive: { backgroundColor: '#D6F4EC' },
+  dateChipActive: { backgroundColor: '#eaeaea' },
   dateChipText: { color: '#64748B', fontSize: 11, fontWeight: '700' },
   dateChipTextActive: { color: '#087D6D' },
-  primaryButton: { backgroundColor: '#7CC8D6', minHeight: 49, borderRadius: 12, paddingHorizontal: 15, marginTop: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
+  primaryButton: { backgroundColor: '#b3b3b3', minHeight: 49, borderRadius: 12, paddingHorizontal: 15, marginTop: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
   primaryButtonText: { color: '#111F2D', fontSize: 14, fontWeight: '900' },
   buttonArrow: { color: '#111F2D', fontSize: 20, fontWeight: '800', marginLeft: 9, marginTop: -2 },
   sectionHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 25, marginBottom: 12 },
@@ -1568,11 +1576,11 @@ const styles = StyleSheet.create({
   sectionSubtitle: { color: '#718096', fontSize: 11, marginTop: 4 },
   seeAll: { color: '#7CC8D6', fontSize: 12, fontWeight: '700' },
   popularRow: { flexDirection: 'row', gap: 10 },
-  popularCard: { flex: 1, backgroundColor: '#1D2E43', borderRadius: 15, padding: 13, borderWidth: 1, borderColor: '#2A4056' },
+  popularCard: { flex: 1, backgroundColor: '#2b2b2b', borderRadius: 15, padding: 13, borderWidth: 1, borderColor: '#2A4056' },
   popularIcon: { fontSize: 20, marginBottom: 9 },
   popularRoute: { color: '#EAF2F8', fontSize: 12, fontWeight: '800' },
   popularMeta: { color: '#7CC8D6', fontSize: 11, marginTop: 5 },
-  testRequestCard: { backgroundColor: '#1D2E43', borderRadius: 16, padding: 15, marginBottom: 10, borderWidth: 1, borderColor: '#29445A' },
+  testRequestCard: { backgroundColor: '#2b2b2b', borderRadius: 16, padding: 15, marginBottom: 10, borderWidth: 1, borderColor: '#29445A' },
   testRequestHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   testRequestBadge: { color: '#86CCD5', fontSize: 9, fontWeight: '900', letterSpacing: 0.8 },
   testRequestRate: { color: '#7CC8D6', fontSize: 12, fontWeight: '900' },
@@ -1582,15 +1590,15 @@ const styles = StyleSheet.create({
   cancelRequestText: { color: '#FF9EAD', fontSize: 10, fontWeight: '800' },
   secondaryButton: { borderWidth: 1, borderColor: '#31536A', borderRadius: 11, padding: 12, alignItems: 'center', marginTop: 8 },
   secondaryButtonText: { color: '#86CCD5', fontSize: 12, fontWeight: '800' },
-  tripCard: { backgroundColor: '#1D2E43', borderRadius: 17, padding: 15, marginBottom: 10, borderWidth: 1, borderColor: '#2A4056' },
+  tripCard: { backgroundColor: '#2b2b2b', borderRadius: 17, padding: 15, marginBottom: 10, borderWidth: 1, borderColor: '#2A4056' },
   tripTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   tripTime: { color: '#91A2B6', fontSize: 11, fontWeight: '600' },
   tripAccent: { width: 7, height: 7, borderRadius: 4 },
   tripRoute: { flexDirection: 'row', alignItems: 'center', marginTop: 14 },
   tripStops: { width: 18, alignItems: 'center', marginRight: 9 },
-  tripDotStart: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#7CC8D6' },
-  tripStem: { width: 1, height: 18, backgroundColor: '#52677E' },
-  tripDotEnd: { width: 8, height: 8, borderRadius: 2, backgroundColor: '#8EA8FF' },
+  tripDotStart: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#b3b3b3' },
+  tripStem: { width: 1, height: 18, backgroundColor: '#636363' },
+  tripDotEnd: { width: 8, height: 8, borderRadius: 2, backgroundColor: '#aaaaaa' },
   tripCity: { color: '#F1F5F9', fontSize: 15, fontWeight: '800' },
   tripCityEnd: { color: '#F1F5F9', fontSize: 15, fontWeight: '800', marginTop: 9 },
   tripPriceWrap: { marginLeft: 'auto', alignItems: 'flex-end' },
@@ -1599,36 +1607,36 @@ const styles = StyleSheet.create({
   tripBottom: { borderTopWidth: 1, borderTopColor: '#26394F', marginTop: 13, paddingTop: 10, flexDirection: 'row', justifyContent: 'space-between' },
   tripDriver: { color: '#91A2B6', fontSize: 10 },
   tripDetails: { color: '#7CC8D6', fontSize: 10, fontWeight: '800' },
-  driverHero: { backgroundColor: '#183C42', borderRadius: 24, padding: 21, borderWidth: 1, borderColor: '#2B6560' },
+  driverHero: { backgroundColor: '#323232', borderRadius: 24, padding: 21, borderWidth: 1, borderColor: '#2B6560' },
   statsRow: { flexDirection: 'row', gap: 10, marginTop: 14 },
-  statCard: { flex: 1, backgroundColor: '#1D2E43', borderRadius: 15, padding: 16, borderWidth: 1, borderColor: '#2A4056' },
+  statCard: { flex: 1, backgroundColor: '#2b2b2b', borderRadius: 15, padding: 16, borderWidth: 1, borderColor: '#2A4056' },
   statValue: { color: '#7CC8D6', fontSize: 25, fontWeight: '900' },
   statLabel: { color: '#91A2B6', fontSize: 10, marginTop: 5 },
-  stepCard: { flexDirection: 'row', padding: 15, backgroundColor: '#1D2E43', borderRadius: 15, marginBottom: 9, borderWidth: 1, borderColor: '#2A4056' },
+  stepCard: { flexDirection: 'row', padding: 15, backgroundColor: '#2b2b2b', borderRadius: 15, marginBottom: 9, borderWidth: 1, borderColor: '#2A4056' },
   stepNumber: { color: '#7CC8D6', fontSize: 17, fontWeight: '900', width: 43 },
   stepText: { flex: 1 },
   stepTitle: { color: '#F1F5F9', fontSize: 13, fontWeight: '800' },
   stepDescription: { color: '#91A2B6', fontSize: 11, lineHeight: 16, marginTop: 4 },
   pageTitle: { color: '#F3F7FB', fontSize: 25, fontWeight: '900', marginTop: 7 },
   pageSubtitle: { color: '#8293A8', fontSize: 12, marginTop: 6, marginBottom: 18 },
-  emptyCard: { backgroundColor: '#1D2E43', borderRadius: 19, padding: 22, alignItems: 'center', borderWidth: 1, borderColor: '#2A4056', marginTop: 18 },
+  emptyCard: { backgroundColor: '#2b2b2b', borderRadius: 19, padding: 22, alignItems: 'center', borderWidth: 1, borderColor: '#2A4056', marginTop: 18 },
   emptyIcon: { fontSize: 32, marginBottom: 12 },
   emptyTitle: { color: '#F1F5F9', fontSize: 16, fontWeight: '800', marginTop: 8 },
   emptyText: { color: '#91A2B6', fontSize: 12, lineHeight: 18, textAlign: 'center', marginTop: 8 },
-  profileCard: { backgroundColor: '#1D2E43', borderRadius: 20, padding: 22, alignItems: 'center', marginTop: 15, borderWidth: 1, borderColor: '#2A4056' },
-  profileAvatar: { width: 68, height: 68, borderRadius: 23, backgroundColor: '#1C4550', alignItems: 'center', justifyContent: 'center' },
+  profileCard: { backgroundColor: '#2b2b2b', borderRadius: 20, padding: 22, alignItems: 'center', marginTop: 15, borderWidth: 1, borderColor: '#2A4056' },
+  profileAvatar: { width: 68, height: 68, borderRadius: 23, backgroundColor: '#3a3a3a', alignItems: 'center', justifyContent: 'center' },
   profileAvatarText: { color: '#7CC8D6', fontSize: 27, fontWeight: '900' },
   profileName: { color: '#F1F5F9', fontSize: 18, fontWeight: '800', marginTop: 13 },
   profilePhone: { color: '#8293A8', fontSize: 11, marginTop: 5 },
-  profileDivider: { height: 1, backgroundColor: '#293D53', alignSelf: 'stretch', marginVertical: 18 },
+  profileDivider: { height: 1, backgroundColor: '#3a3a3a', alignSelf: 'stretch', marginVertical: 18 },
   profileHint: { color: '#A5B4C5', fontSize: 12, lineHeight: 19, textAlign: 'center' },
-  demoTag: { backgroundColor: '#253B4C', borderRadius: 7, paddingHorizontal: 10, paddingVertical: 6, marginTop: 17 },
+  demoTag: { backgroundColor: '#363636', borderRadius: 7, paddingHorizontal: 10, paddingVertical: 6, marginTop: 17 },
   demoTagText: { color: '#86CCD5', fontSize: 9, fontWeight: '900', letterSpacing: 1 },
   notice: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#3A321F', borderColor: '#776236', borderWidth: 1, padding: 13, borderRadius: 12, marginTop: 16 },
   noticeText: { color: '#F4D58D', fontSize: 11, flex: 1, lineHeight: 16 },
   noticeClose: { color: '#F4D58D', fontSize: 20, marginLeft: 10 },
   footer: { color: '#52647A', fontSize: 10, textAlign: 'center', marginTop: 27, marginBottom: 8, letterSpacing: 0.7 },
-  bottomNav: { backgroundColor: '#101D2D', borderTopWidth: 1, borderTopColor: '#1F3045', paddingTop: 9, paddingBottom: 8, flexDirection: 'row', justifyContent: 'space-around' },
+  bottomNav: { backgroundColor: '#1b1b1b', borderTopWidth: 1, borderTopColor: '#1F3045', paddingTop: 9, paddingBottom: 8, flexDirection: 'row', justifyContent: 'space-around' },
   navItem: { alignItems: 'center', minWidth: 60 },
   navIcon: { color: '#718096', fontSize: 21, lineHeight: 24 },
   navLabel: { color: '#718096', fontSize: 9, marginTop: 3, fontWeight: '600' },
