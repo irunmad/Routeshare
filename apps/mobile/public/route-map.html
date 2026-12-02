@@ -7,7 +7,8 @@
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
   <style>
     html, body, #map { margin: 0; width: 100%; height: 100%; background: #e6e9e9; }
-    .leaflet-control-attribution { font-size: 9px !important; }
+    .leaflet-control-attribution { font-size: 9px !important; background: rgba(255,255,255,.72) !important; color: #52606d; }
+    .leaflet-control-attribution a { color: #52606d; }
     .marker {
       background: #132235;
       color: white;
@@ -126,7 +127,7 @@
         maxZoom: 19,
         attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a>',
       }).addTo(map);
-      map.attributionControl.setPrefix('<a href="https://leafletjs.com/" target="_blank" rel="noopener noreferrer">Leaflet</a>');
+      map.attributionControl.setPrefix(false);
       document.addEventListener('click', event => {
         const link = event.target.closest?.('.leaflet-control-attribution a');
         if (link) { link.target = '_blank'; link.rel = 'noopener noreferrer'; }
