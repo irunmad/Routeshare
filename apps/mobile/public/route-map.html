@@ -124,7 +124,7 @@
     function initializeMap() {
       const theme=new URLSearchParams(location.search).get('theme');
       const dark=theme==='dark'||(theme==='system'&&matchMedia('(prefers-color-scheme: dark)').matches);
-      const map=new maplibregl.Map({container:'map',style:'https://tiles.openfreemap.org/styles/liberty',center:[30.55,50.43],zoom:11,maxZoom:22});
+      const map=new maplibregl.Map({container:'map',style:'https://tiles.openfreemap.org/styles/liberty',center:[30.55,50.43],zoom:11,maxZoom:22,fadeDuration:0});
       map.addControl(new maplibregl.NavigationControl(),'top-right');
       let ready=false, pending=[];
       const features=[], markers=[];let bounds=new maplibregl.LngLatBounds();
@@ -137,6 +137,7 @@
       const addCircle=(point,radius,color)=>{const ring=Array.from({length:65},(_,i)=>{const t=i*Math.PI/32;return [point[0]+radius/111.32/Math.cos(point[1]*Math.PI/180)*Math.cos(t),point[1]+radius/111.32*Math.sin(t)];});ring.forEach(extend);features.push({type:'Feature',geometry:{type:'Polygon',coordinates:[ring]},properties:{color,width:2,opacity:.8,dash:true}});sync();};
       map.on('load',()=>{
         const style=map.getStyle();
+        new ResizeObserver(()=>map.resize()).observe(document.getElementById('map'));
         for(const l of style.layers){try{
           if(l.type==='symbol'&&/housenumber|house.number/i.test(l.id+' '+l['source-layer'])){map.setLayerZoomRange(l.id,15,24);map.setLayoutProperty(l.id,'visibility','visible');map.setLayoutProperty(l.id,'text-size',12);}
           if(l.type==='fill'&&/building/.test(l.id)){map.setPaintProperty(l.id,'fill-color',dark?'#55585c':'#c5c8cc');}
@@ -156,7 +157,11 @@
       map.on('touchstart',e=>{cancel();held=false;if(e.points.length===1)timer=setTimeout(()=>{held=true;send(e.lngLat);},650);});
       for(const event of ['mousemove','touchmove','mouseup','touchend','touchcancel','dragstart','zoomstart'])map.on(event,cancel);
       map.on('contextmenu',e=>{cancel();if(!held)send(e.lngLat);});
-      if(new URLSearchParams(location.search).has('debug'))map.on('idle',()=>{info.textContent='MapLibre · zoom '+map.getZoom().toFixed(2)+' · address features '+(map.getStyle().layers.filter(l=>/housenumber|rs-address/.test(l.id)).length);});
+      const diagnostic=document.createElement('div');diagnostic.style.cssText='position:absolute;bottom:24px;left:4px;z-index:999;background:#fff;color:#222;font:10px system-ui;padding:3px;pointer-events:none';document.body.appendChild(diagnostic);
+      let lastError='';map.on('error',e=>{lastError=String(e.error?.message||e.error||'error');updateDiagnostic();});
+      function updateDiagnostic(){diagnostic.textContent='ML 19 · z '+map.getZoom().toFixed(2)+' · '+(map.areTilesLoaded()?'tiles OK':'tiles loading')+(lastError?' · '+lastError.slice(0,180):'');}
+      map.on('idle',updateDiagnostic);map.on('zoomend',updateDiagnostic);updateDiagnostic();
+      map.getCanvas().addEventListener('webglcontextlost',()=>{lastError='WebGL context lost';updateDiagnostic();});
       let previousPayload;
       let renderController;
 
