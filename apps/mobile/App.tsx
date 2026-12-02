@@ -194,6 +194,10 @@ export default function App() {
   const modeTabs = useRef<Record<Mode, Tab>>({passenger:'home',driver:'home',admin:'home'});
   const switchMode = (next: Mode) => { if(next===mode)return; modeTabs.current[mode]=tab; setMode(next); setTab(modeTabs.current[next]); setMenuOpen(false); setAccountScreen('none'); };
   const [menuOpen, setMenuOpen] = useState(false);
+  const [settingsOpen,setSettingsOpen]=useState(false);
+  const [mapTheme,setMapTheme]=useState<'light'|'dark'|'system'>(()=>savedNav('mapTheme',['light','dark','system'],'light'));
+  const changeMapTheme=(value:'light'|'dark'|'system')=>{saveNav('mapTheme',value);setMapTheme(value);};
+  useEffect(()=>{if(!menuOpen)setSettingsOpen(false);},[menuOpen]);
   const [adminSection, setAdminSection] = useState<'requests' | 'status' | 'logs' | 'finance'>(()=>savedNav('admin',['requests','status','logs','finance'],'requests'));
   useEffect(()=>{saveNav('mode',mode);saveNav('tab',tab);saveNav('admin',adminSection);},[mode,tab,adminSection]);
   const [testReadiness, setTestReadiness] = useState<TestReadiness | null>(null);
@@ -506,7 +510,13 @@ export default function App() {
         </View>
 
         {menuOpen && <View style={{ flex:1, backgroundColor: '#152231', padding: 18, gap: 16, borderTopWidth: 1, borderTopColor: '#284253' }}>
-          {mode!=='admin' && <View style={{backgroundColor:'#1A3446',padding:12,borderRadius:12,gap:8}}>
+          <TouchableOpacity onPress={()=>setSettingsOpen(v=>!v)} style={{padding:12,borderRadius:9,backgroundColor:'#263F53'}}><Text style={{color:'#FFFFFF',fontWeight:'800'}}>⚙ Налаштування {settingsOpen?'▴':'▾'}</Text></TouchableOpacity>
+          {settingsOpen && <View style={{gap:9,padding:12,backgroundColor:'#1A3446',borderRadius:10}}>
+            <Text style={{color:'#FFFFFF',fontWeight:'800'}}>Оформлення карти</Text>
+            {([['light','Світла'],['dark','Темна'],['system','Системна']] as const).map(([value,label])=><TouchableOpacity key={value} onPress={()=>changeMapTheme(value)} style={{padding:10,borderRadius:8,backgroundColor:mapTheme===value?'#D1D5DB':'#263F53'}}><Text style={{color:mapTheme===value?'#172331':'#FFFFFF'}}>{mapTheme===value?'●':'○'}  {label}</Text></TouchableOpacity>)}
+            <Text style={{color:'#AFC8D6',fontSize:11}}>Застосовується до нової векторної карти.</Text>
+          </View>}
+          {!settingsOpen && mode!=='admin' && <View style={{backgroundColor:'#1A3446',padding:12,borderRadius:12,gap:8}}>
             <Text style={{color:'#FFFFFF',fontWeight:'900'}}>💳 {mode==='passenger'?'Баланс пасажира':'Баланс водія'} · ТЕСТ</Text>
             <Text style={{color:'#52E2AD',fontWeight:'900',fontSize:23}}>{testWallet ? ((Number(testWallet.accounts.find(a=>a.kind===(mode==='passenger'?'passenger':'driver'))?.balance||0))/100).toFixed(2) : '—'} грн</Text>
             <Text style={{color:'#AFC8D6',fontSize:11}}>Лише віртуальні кошти. Жодних реальних платежів.</Text>
