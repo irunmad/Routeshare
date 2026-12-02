@@ -135,7 +135,16 @@
           const vector=L.maplibreGL({style:'https://tiles.openfreemap.org/styles/'+(dark?'dark':'positron'),attribution:'© <a href="https://openfreemap.org/">OpenFreeMap</a> · © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',interactive:false}).addTo(map);
           const gl=vector.getMaplibreMap();
           let ready=false;
-          gl.on('load',()=>{ready=true;});
+          gl.on('load',()=>{
+            ready=true;
+            const style=gl.getStyle();
+            const existing=style.layers.filter(l=>l.type==='symbol'&&/housenumber|house.number/i.test(l.id+' '+l['source-layer']));
+            for(const layer of existing){gl.setLayoutProperty(layer.id,'visibility','visible');gl.setLayerZoomRange(layer.id,16,24);gl.setLayoutProperty(layer.id,'text-size',11);}
+            if(!existing.length){
+              const source=Object.keys(style.sources).find(id=>style.sources[id].type==='vector');
+              if(source)gl.addLayer({id:'rs-house-numbers',type:'symbol',source,'source-layer':'housenumber',minzoom:16,layout:{'text-field':['to-string',['get','housenumber']],'text-size':11},paint:{'text-color':dark?'#dedede':'#555555','text-halo-color':dark?'#252525':'#ffffff','text-halo-width':1}});
+            }
+          });
           setTimeout(()=>{if(!ready){map.removeLayer(vector);fallback();}},15000);
         }catch(e){fallback();}
       }else fallback();
