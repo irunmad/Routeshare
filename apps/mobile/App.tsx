@@ -9,10 +9,18 @@ import {
   StyleSheet,
   Text,
   TextInput,
-  TouchableOpacity,
+  TouchableOpacity as NativeTouchableOpacity,
   View,
 } from 'react-native';
 
+// Shared graphite finish for filled, neutral controls; semantic colors stay intact.
+function TouchableOpacity(props: React.ComponentProps<typeof NativeTouchableOpacity>) {
+  const flat=StyleSheet.flatten(props.style)||{};
+  const bg=flat.backgroundColor;
+  const neutral=typeof bg==='string'&&/^#[0-9a-f]{6}$/i.test(bg)&&(()=>{const rgb=bg.slice(1).match(/../g)!.map(v=>parseInt(v,16));return Math.max(...rgb)-Math.min(...rgb)<24;})();
+  const finish=neutral?{borderTopWidth:1,borderTopColor:'#FFFFFF35',borderBottomWidth:1,borderBottomColor:'#00000055',shadowColor:'#000',shadowOpacity:.23,shadowRadius:3,shadowOffset:{width:0,height:2},...(Platform.OS==='web'?{backgroundImage:'linear-gradient(180deg, rgba(255,255,255,.13), rgba(255,255,255,.025) 48%, rgba(0,0,0,.12))'}:{})}:null;
+  return <NativeTouchableOpacity {...props} activeOpacity={props.activeOpacity??.78} style={[props.style,finish]}/>;
+}
 type TestProfile = { id: string; name: string; phone: string; gender: 'male' | 'female' | 'other'; avatar: string };
 const PROFILE_KEY = 'routeshare.local-test-profiles';
 function loadProfiles(): TestProfile[] {
@@ -173,7 +181,7 @@ function reverseLabel(data: any, fallback: string) {
   const name = data.name || a.shop || a.amenity;
   const address=[street,a.house_number].filter(Boolean).join(', ');
   const poi=name&&name!==street&&name!==a.house_number?name:'';
-  return {label:(poi?[poi,address].filter(Boolean).join(' · '):address?(a.house_number?address:'Поруч із '+address):'')||a.suburb||a.village||fallback,district:a.city_district||a.borough||a.suburb||a.neighbourhood||''};
+  return {label:(poi?[poi,address].filter(Boolean).join(' · '):address?(a.house_number?address:'Поруч із '+address):'')||a.suburb||a.village||fallback,district:a.city_district||a.borough||a.suburb||a.neighbourhood||a.quarter||a.city||a.town||a.village||''};
 }
 async function readablePoint(lat:number,lon:number,source:'gps'|'map'):Promise<AddressSuggestion>{
   const fallback='Адресу не визначено';
@@ -278,6 +286,16 @@ export default function App() {
     if (Platform.OS !== 'web' || typeof window === 'undefined') return;
     try {const rows=JSON.parse(window.localStorage.getItem('rs-address-history:'+(activeProfileId||'guest'))||'[]');setAddressHistory(Array.isArray(rows)?rows:[]);}catch{setAddressHistory([]);}
   },[activeProfileId]);
+  useEffect(()=>{
+    let active=true;
+    const enrich=async(point:AddressSuggestion|null,apply:(p:AddressSuggestion)=>void)=>{
+      if(!point||point.district)return;
+      const resolved=await readablePoint(point.lat,point.lon,point.source||'map');
+      if(active&&resolved.district)apply({...point,district:resolved.district});
+    };
+    void enrich(fromPoint,setFromPoint);void enrich(toPoint,setToPoint);
+    return ()=>{active=false;};
+  },[fromPoint,toPoint]);
   const rememberAddress = (point: AddressSuggestion) => {
     if (!point || !Number.isFinite(point.lat) || !Number.isFinite(point.lon)) return;
     setAddressHistory(prev => {
@@ -587,7 +605,7 @@ export default function App() {
                 {addressHistory.slice(0,6).map((item,i)=><TouchableOpacity key={i} onPress={()=>{rememberAddress(item);if(editingAddress==='from'){setFrom(item.label);setFromPoint(item);}else{setTo(item.label);setToPoint(item);}setEditingAddress(null);}} style={{paddingVertical:11,borderBottomWidth:1,borderBottomColor:'#324452'}}><Text numberOfLines={2} style={{color:'#F3F8FB',fontSize:14}}>◷  {item.label}</Text>{!!item.district&&<Text numberOfLines={1} style={{fontSize:10,color:'#A3A3A3'}}>{item.district}</Text>}</TouchableOpacity>)}
               </View>}
               {editingAddress && suggestions.length>0 && <View style={{backgroundColor:'#272727',borderRadius:10,paddingHorizontal:10,marginBottom:8}}>
-                {suggestions.slice(0,8).map((item,i)=><TouchableOpacity key={i} onPress={()=>selectAddress(item)} style={{paddingVertical:11,borderBottomWidth:1,borderBottomColor:'#324452'}}><Text numberOfLines={2} style={{color:'#FFFFFF',fontSize:14}}>⌖  {item.label}</Text></TouchableOpacity>)}
+                {suggestions.slice(0,8).map((item,i)=><TouchableOpacity key={i} onPress={()=>selectAddress(item)} style={{paddingVertical:11,borderBottomWidth:1,borderBottomColor:'#324452'}}><Text numberOfLines={2} style={{color:'#FFFFFF',fontSize:14}}>⌖  {item.label}</Text>{!!item.district&&<Text numberOfLines={1} style={{fontSize:10,lineHeight:11,color:'#A3A3A3'}}>{item.district}</Text>}</TouchableOpacity>)}
               </View>}
               <View style={{paddingHorizontal:4}}>
 
