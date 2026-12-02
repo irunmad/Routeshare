@@ -32,11 +32,11 @@
       max-width: 75%;
     }
   </style>
-<script>if(new URLSearchParams(location.search).has('quiet'))document.documentElement.classList.add('quiet');</script><style>.quiet #info{display:none}</style></head>
+<script>if(new URLSearchParams(location.search).has('quiet'))document.documentElement.classList.add('quiet');</script><style>.quiet #info{display:none}</style><link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css"></head>
 <body>
   <div id="map"></div>
   <div class="info" id="info" role="status">Завантаження дорожніх маршрутів…</div>
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script><script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script><script src="https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.1.3/leaflet-maplibre-gl.js"></script>
   <script>
     const info = document.getElementById('info');
     const neutral = '#171b23';
@@ -115,7 +115,7 @@
       badge.style.cssText = 'display:block;box-sizing:border-box;width:'+diameter+'px;height:'+diameter+'px;border:2px solid '+color+';border-radius:50%;background:#08141D;box-shadow:0 0 5px '+color+';position:relative;';
       const core = document.createElement('span');
       core.style.cssText = 'position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:'+(compact?4:6)+'px;height:'+(compact?4:6)+'px;border-radius:50%;background:'+color+';';
-      badge.appendChild(core);
+      if(label && /^\d+$/.test(label)){badge.style.background=color;badge.style.border='1px solid white';badge.style.color='#fff';badge.style.display='flex';badge.style.alignItems='center';badge.style.justifyContent='center';badge.style.font='bold 10px system-ui';badge.textContent=label;}else badge.appendChild(core);
       return L.marker(toLatLng(point), {
         icon: L.divIcon({ className: '', html: badge, iconSize: [diameter,diameter], iconAnchor:[diameter/2,diameter/2] }),
       });
@@ -123,10 +123,22 @@
 
     function initializeMap() {
       const map = L.map('map', { zoomControl: true, zoomSnap: 0, zoomDelta: 0.25, wheelPxPerZoomLevel: 120, zoomAnimation: true }).setView([50.43, 30.55], 11);
-      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      const theme=new URLSearchParams(location.search).get('theme');
+      const dark=theme==='dark'||(theme==='system'&&matchMedia('(prefers-color-scheme: dark)').matches);
+      const fallback=()=>{      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
         maxZoom: 19,
         attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a>',
       }).addTo(map);
+};
+      if(L.maplibreGL&&window.maplibregl){
+        try{
+          const vector=L.maplibreGL({style:'https://tiles.openfreemap.org/styles/'+(dark?'dark':'positron'),attribution:'© <a href="https://openfreemap.org/">OpenFreeMap</a> · © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',interactive:false}).addTo(map);
+          const gl=vector.getMaplibreMap();
+          let ready=false;
+          gl.on('load',()=>{ready=true;});
+          setTimeout(()=>{if(!ready){map.removeLayer(vector);fallback();}},15000);
+        }catch(e){fallback();}
+      }else fallback();
       map.attributionControl.setPrefix(false);
       document.addEventListener('click', event => {
         const link = event.target.closest?.('.leaflet-control-attribution a');
@@ -212,12 +224,12 @@
             stops.forEach((point,index)=>marker(point,'',color,false).addTo(routeLayers));
           } else {
             const compact = route.separate;
-            if (!compact && stops.length > 2) {
+            if (!compact && (stops.length > 2 || route.stopNumbers)) {
               // Every boarding and alighting stop remains visible on the detail map.
               stops.forEach((point,index)=>{
                 const isPickup = Array.isArray(route.stopKinds) ? route.stopKinds[index] === 'pickup' : index < stops.length/2;
-                const dotColor=isPickup?'#00F080':'#FF4358';
-                marker(point,'',dotColor,false).addTo(routeLayers);
+                const dotColor=isPickup?'#16864b':'#d33e49';
+                marker(point,String(route.stopNumbers?.[index]||''),dotColor,false).addTo(routeLayers);
               });
             } else {
               pairs.forEach(pair => {
