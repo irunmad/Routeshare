@@ -122,11 +122,11 @@
     }
 
     function initializeMap() {
-      const map = L.map('map', { zoomControl: true, zoomSnap: 0, zoomDelta: 0.25, wheelPxPerZoomLevel: 120, zoomAnimation: true }).setView([50.43, 30.55], 11);
+      const map = L.map('map', { zoomControl: true, maxZoom: 20, zoomSnap: 0, zoomDelta: 0.25, wheelPxPerZoomLevel: 120, zoomAnimation: true }).setView([50.43, 30.55], 11);
       const theme=new URLSearchParams(location.search).get('theme');
       const dark=theme==='dark'||(theme==='system'&&matchMedia('(prefers-color-scheme: dark)').matches);
       const fallback=()=>{      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        maxZoom: 19,
+        maxZoom: 20, maxNativeZoom:19,
         attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a>',
       }).addTo(map);
 };
@@ -138,11 +138,23 @@
           gl.on('load',()=>{
             ready=true;
             const style=gl.getStyle();
+            for(const layer of style.layers){
+              const name=(layer.id+' '+(layer['source-layer']||'')).toLowerCase();
+              try{
+                if(layer.type==='fill'&&/building/.test(name)){
+                  gl.setPaintProperty(layer.id,'fill-color',dark?'#45484c':'#c5c8cc');
+                  gl.setPaintProperty(layer.id,'fill-outline-color',dark?'#62666a':'#a1a5aa');
+                  gl.setPaintProperty(layer.id,'fill-opacity',1);
+                  gl.setLayerZoomRange(layer.id,Math.min(layer.minzoom??15,15),24);
+                }
+                if(layer.type==='background')gl.setPaintProperty(layer.id,'background-color',dark?'#25272a':'#e7e8e9');
+              }catch(e){console.warn('RouteShare style',layer.id,e);}
+            }
             const existing=style.layers.filter(l=>l.type==='symbol'&&/housenumber|house.number/i.test(l.id+' '+l['source-layer']));
-            for(const layer of existing){gl.setLayoutProperty(layer.id,'visibility','visible');gl.setLayerZoomRange(layer.id,16,24);gl.setLayoutProperty(layer.id,'text-size',11);}
+            for(const layer of existing){gl.setLayoutProperty(layer.id,'visibility','visible');gl.setLayerZoomRange(layer.id,15,24);gl.setLayoutProperty(layer.id,'text-size',12);gl.setLayoutProperty(layer.id,'text-field',['to-string',['get','housenumber']]);gl.setPaintProperty(layer.id,'text-color',dark?'#ffffff':'#34373b');gl.setPaintProperty(layer.id,'text-halo-color',dark?'#303236':'#ffffff');gl.setPaintProperty(layer.id,'text-halo-width',1);}
             if(!existing.length){
               const source=Object.keys(style.sources).find(id=>style.sources[id].type==='vector');
-              if(source)gl.addLayer({id:'rs-house-numbers',type:'symbol',source,'source-layer':'housenumber',minzoom:16,layout:{'text-field':['to-string',['get','housenumber']],'text-size':11},paint:{'text-color':dark?'#dedede':'#555555','text-halo-color':dark?'#252525':'#ffffff','text-halo-width':1}});
+              if(source)gl.addLayer({id:'rs-house-numbers',type:'symbol',source,'source-layer':'housenumber',minzoom:15,layout:{'text-field':['to-string',['get','housenumber']],'text-size':12,'text-allow-overlap':false},paint:{'text-color':dark?'#dedede':'#555555','text-halo-color':dark?'#252525':'#ffffff','text-halo-width':1}});
             }
           });
           setTimeout(()=>{if(!ready){map.removeLayer(vector);fallback();}},15000);
