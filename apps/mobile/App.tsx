@@ -1389,7 +1389,7 @@ function RouteMapPreview({ detail, routes, onLongPress, compact=false }: { compa
   if (Platform.OS !== 'web') return <View style={detailStyles.mapPlaceholder}><Text style={detailStyles.mapText}>Веб-карта доступна у браузері.</Text></View>;
   return <View style={{ height: compact ? Math.max(120,typeof window!=='undefined'?window.innerHeight-265:240) : onLongPress ? Math.max(150,typeof window !== 'undefined' ? window.innerHeight-300 : 350) : detail ? 350 : Math.max(350, Platform.OS === 'web' && typeof window !== 'undefined' ? Math.min(window.innerWidth - 28, 650) : 350), borderRadius: 9, overflow: 'hidden', borderWidth: 1, borderColor: '#526373' }}>
     {React.createElement('iframe', {
-      ref: frame, src: './route-map.html?v=19&theme='+savedNav('mapTheme',['light','dark','system'],'light')+(onLongPress?'&quiet=1':''), onLoad: sendRoutes, title: 'Карта маршрутів RouteShare',
+      ref: frame, src: './route-map.html?v=20&theme='+savedNav('mapTheme',['light','dark','system'],'light')+(onLongPress?'&quiet=1':''), onLoad: sendRoutes, title: 'Карта маршрутів RouteShare',
       style: { width: '100%', height: '100%', border: 0 },
     })}
   </View>;
